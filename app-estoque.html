@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Garagem — Concessionária</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/dl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+  <script src="assets/js/pwa.js"></script>
+</head>
+<body data-shell="app">
+  <div id="page"></div>
+
+  <script>
+    // Estoque do showroom: custo, preço, dias parado, margem prevista e
+    // situação, mais o formulário de entrada de veículo.
+    const STATES = ['disponivel', 'reservado', 'vendido', 'preparacao'];
+    const TRANSMISSIONS = ['manual', 'automatico', 'cvt', 'automatizado'];
+    const FUELS = ['flex', 'gasolina', 'diesel', 'hibrido', 'eletrico'];
+
+    const initialParam = (name) => new URLSearchParams(location.search).get(name) || '';
+
+    const page = {
+      term: '',
+      state: '',
+      onlySlow: initialParam('giro') === 'lento',
+      open: initialParam('novo') === '1',
+      page: 1,
+    };
+
+    const currentYear = new Date().getFullYear();
+    const form = {
+      modelId: null,
+      version: '1.0 Turbo',
+      year: currentYear - 2,
+      modelYear: currentYear - 1,
+      km: 24000,
+      color: 'Branco',
+      plateEnd: '7',
+      transmission: 'automatico',
+      fuel: 'flex',
+      doors: 4,
+      acquisitionCost: 62000,
+      prepCost: 2400,
+      price: 74900,
+      state: 'preparacao',
+      options: ['Ar-condicionado', 'Central multimídia'],
+    };
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const s = DL.get();
+      const now = UI.now();
+      UI.setTitle(t('stockAdmin.title'));
+      if (form.modelId === null) form.modelId = s.models[0] ? s.models[0].id : 1;
+
+      const slowIds = {};
+      Query.slowMovers(s.vehicles, now, s.rules).forEach((row) => {
+        slowIds[row.vehicle.id] = true;
+      });
+
+      let rows = Query.filterStock(s.vehicles, s.models, s.brands, { term: page.term });
+      if (page.state) rows = rows.filter((v) => v.state === page.state);
+      if (page.onlySlow) rows = rows.filter((v) => slowIds[v.id]);
+      rows = rows.slice().sort((a, b) => Query.daysInStock(b, now) - Query.daysInStock(a, now));
+
+      const columns = [
+        {
+          header: t('stockAdmin.columns.vehicle'),
+          cell: (v) =>
+            '<a href="app-veiculo.html?id=' + v.id + '" class="font-medium text-heading hover:text-brand-600">' +
+            esc(Query.vehicleLabel(s.models, s.brands, v)) + '</a>',
+        },
+        { header: t('stockAdmin.columns.year'), cell: (v) => esc(Query.yearLabel(v)) },
+        { header: t('stockAdmin.columns.km'), cell: (v) => esc(UI.fmtNumber(v.km) + ' km') },
+        { header: t('stockAdmin.columns.cost'), cell: (v) => esc(UI.fmtCurrency(v.acquisitionCost + v.prepCost)) },
+        { header: t('stockAdmin.columns.price'), cell: (v) => '<span class="font-medium text-heading">' + esc(UI.fmtCurrency(v.price)) + '</span>' },
+        {
+          header: t('stockAdmin.columns.margin'),
+          cell: function (v) {
+            const value = Query.margin(v, v.price);
+            return (
+              '<span class="font-medium ' + (value < 0 ? 'text-error-600 dark:text-error-500' : 'text-success-600 dark:text-success-500') + '">' +
+              esc(UI.fmtCurrency(value)) +
+              '<span class="ml-1 text-xs font-normal text-muted">' + esc(UI.fmtPercent(Query.marginPct(v, v.price))) + '</span></span>'
+            );
+          },
+        },
+        {
+          header: t('stockAdmin.columns.days'),
+          cell: function (v) {
+            const days = Query.daysInStock(v, now);
+            return (
+              '<span class="' + (slowIds[v.id] ? 'font-semibold text-warning-600 dark:text-warning-500' : '') + '">' +
+              esc(t('common.daysCount', { count: days })) + '</span>'
+            );
+          },
+        },
+        { header: t('stockAdmin.columns.state'), cell: (v) => UI.stockPill(v.state) },
+      ];
+
+      const filters =
+        UI.filterBar({
+          searchId: 'sa-term',
+          search: page.term,
+          searchPlaceholder: t('stockAdmin.searchPlaceholder'),
+          controls:
+            UI.filterSelect({
+              id: 'sa-state',
+              label: t('common.status'),
+              value: page.state,
+              options: [{ value: '', label: t('common.all') }].concat(STATES.map((x) => ({ value: x, label: t('status.stock.' + x) }))),
+            }) +
+            '<label class="flex items-center gap-2 text-sm text-muted">' +
+            '<input id="sa-slow" type="checkbox"' + (page.onlySlow ? ' checked' : '') +
+            ' class="h-4 w-4 rounded border-themed accent-brand-500"/>' + esc(t('stockAdmin.onlySlow')) + '</label>',
+        });
+
+      const body = rows.length
+        ? UI.dataTable({ columns: columns, rows: rows, page: page.page, pageSize: 12 })
+        : '<div class="surface-card rounded-2xl border">' +
+          UI.emptyState({ icon: 'car', title: t('stockAdmin.empty'), description: t('stockAdmin.emptyDesc') }) + '</div>';
+
+      document.getElementById('page').innerHTML =
+        '<div>' +
+        UI.pageHeader({
+          title: t('stockAdmin.title'),
+          subtitle: t('stockAdmin.subtitle'),
+          crumbs: [{ label: t('appNav.dashboard'), href: 'app.html', icon: 'dashboard' }, { label: t('stockAdmin.title') }],
+          action:
+            '<button type="button" data-new class="focus-ring flex h-11 items-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white transition hover:bg-brand-600">' +
+            icon('plus', { size: 16 }) + esc(t('stockAdmin.new')) + '</button>',
+        }) +
+        filters + body +
+        '</div>';
+
+      if (page.open) openForm();
+    };
+
+    // ---- Formulário de entrada ----------------------------------------------
+
+    function formBody() {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const s = DL.get();
+      const control = 'focus-ring w-full rounded-lg border border-themed bg-transparent px-3 py-2.5 text-sm text-body';
+
+      const field = (id, label, inner) =>
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading" for="' + id + '">' + esc(label) + '</label>' + inner + '</div>';
+      const input = (id, type, value) =>
+        '<input id="' + id + '" type="' + type + '" value="' + esc(value) + '" class="' + control + '"/>';
+      const select = (id, value, options) =>
+        '<select id="' + id + '" class="' + control + '">' +
+        options.map((o) => '<option value="' + esc(o.value) + '"' + (String(value) === String(o.value) ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('') +
+        '</select>';
+
+      const formMargin = form.price - form.acquisitionCost - form.prepCost;
+      const formMarginPct = form.price > 0 ? formMargin / form.price : 0;
+
+      return (
+        '<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">' +
+        '<div class="sm:col-span-2 lg:col-span-1">' +
+        field('v-model', t('stockAdmin.form.model'),
+          select('v-model', form.modelId, s.models.map(function (m) {
+            const brand = Query.brandById(s.brands, m.brandId);
+            return { value: m.id, label: (brand ? brand.name + ' ' : '') + m.name };
+          }))) +
+        '</div>' +
+        field('v-version', t('stockAdmin.form.version'), input('v-version', 'text', form.version)) +
+        field('v-color', t('stockAdmin.form.color'), input('v-color', 'text', form.color)) +
+        field('v-year', t('stockAdmin.form.year'), input('v-year', 'number', form.year)) +
+        field('v-myear', t('stockAdmin.form.modelYear'), input('v-myear', 'number', form.modelYear)) +
+        field('v-km', t('stockAdmin.form.km'), input('v-km', 'number', form.km)) +
+        field('v-tr', t('stockAdmin.form.transmission'),
+          select('v-tr', form.transmission, TRANSMISSIONS.map((x) => ({ value: x, label: t('spec.transmission.' + x) })))) +
+        field('v-fuel', t('stockAdmin.form.fuel'),
+          select('v-fuel', form.fuel, FUELS.map((x) => ({ value: x, label: t('spec.fuel.' + x) })))) +
+        field('v-doors', t('stockAdmin.form.doors'), '<input id="v-doors" type="number" min="2" max="5" value="' + form.doors + '" class="' + control + '"/>') +
+        field('v-plate', t('stockAdmin.form.plateEnd'), input('v-plate', 'text', form.plateEnd)) +
+        field('v-acq', t('stockAdmin.form.acquisitionCost'), input('v-acq', 'number', form.acquisitionCost)) +
+        field('v-prep', t('stockAdmin.form.prepCost'), input('v-prep', 'number', form.prepCost)) +
+        field('v-price', t('stockAdmin.form.price'), input('v-price', 'number', form.price)) +
+        field('v-state', t('stockAdmin.form.state'),
+          select('v-state', form.state, STATES.map((x) => ({ value: x, label: t('status.stock.' + x) })))) +
+        '</div>' +
+
+        '<div class="mt-4"><span class="mb-1.5 block text-sm font-medium text-heading">' + esc(t('vehicle.options')) + '</span>' +
+        '<div class="flex flex-wrap gap-2">' +
+        Data.OPTION_CATALOG.map(function (opt) {
+          const active = form.options.indexOf(opt) !== -1;
+          return (
+            '<button type="button" data-v-option="' + esc(opt) + '" class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ' +
+            (active
+              ? 'border-brand-500 bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400'
+              : 'border-themed text-muted hover:text-body') + '">' +
+            (active ? icon('check', { size: 12, strokeWidth: 2.5 }) : '') + esc(opt) + '</button>'
+          );
+        }).join('') +
+        '</div></div>' +
+
+        '<p class="mt-4 rounded-xl border p-3.5 text-sm ' +
+        (formMargin < 0
+          ? 'border-error-200 bg-error-50 text-error-700 dark:border-error-500/30 dark:bg-error-500/10 dark:text-error-500'
+          : 'border-success-200 bg-success-50 text-success-700 dark:border-success-500/30 dark:bg-success-500/10 dark:text-success-500') +
+        '">' +
+        esc(t('stockAdmin.form.marginPreview', { value: UI.fmtCurrency(formMargin), pct: UI.fmtPercent(formMarginPct) })) +
+        '</p>'
+      );
+    }
+
+    function openForm() {
+      const t = UI.t, esc = UI.esc;
+      page.open = true;
+      if (document.getElementById('vehicle-modal')) return;
+      UI.openModal(
+        UI.modal('vehicle-modal', {
+          title: t('stockAdmin.form.title'),
+          size: 'xl',
+          body: '<div id="vehicle-form">' + formBody() + '</div>',
+          footer:
+            '<button type="button" data-modal-close="vehicle-modal" class="focus-ring rounded-lg border border-themed px-4 py-2 text-sm font-medium text-body">' +
+            esc(t('common.cancel')) + '</button>' +
+            '<button type="button" data-v-save class="focus-ring rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-600">' +
+            esc(t('common.save')) + '</button>',
+        })
+      );
+      UI.onModalClose('vehicle-modal', function () {
+        page.open = false;
+        UI.setParam('novo', '');
+      });
+    }
+
+    /** Reescreve só o corpo do formulário — o modal e o foco ficam de pé. */
+    function refreshForm() {
+      const box = document.getElementById('vehicle-form');
+      if (box) box.innerHTML = formBody();
+    }
+
+    // ---- Handlers: ligados UMA vez, no carregamento -------------------------
+
+    const NUM_FIELDS = {
+      'v-year': 'year',
+      'v-myear': 'modelYear',
+      'v-km': 'km',
+      'v-doors': 'doors',
+      'v-acq': 'acquisitionCost',
+      'v-prep': 'prepCost',
+      'v-price': 'price',
+      'v-model': 'modelId',
+    };
+    const TEXT_FIELDS = {
+      'v-version': 'version',
+      'v-color': 'color',
+      'v-plate': 'plateEnd',
+      'v-tr': 'transmission',
+      'v-fuel': 'fuel',
+      'v-state': 'state',
+    };
+
+    document.addEventListener('input', function (e) {
+      if (e.target.id === 'sa-term') {
+        page.term = e.target.value;
+        page.page = 1;
+        UI.rerender();
+        return;
+      }
+      if (NUM_FIELDS[e.target.id]) {
+        form[NUM_FIELDS[e.target.id]] = Number(e.target.value);
+        // Só a prévia da margem muda: reescrever o formulário inteiro roubaria
+        // o cursor do campo que está sendo digitado.
+        const preview = document.querySelector('#vehicle-form > p');
+        if (preview) refreshMarginPreview(preview);
+        return;
+      }
+      if (TEXT_FIELDS[e.target.id]) form[TEXT_FIELDS[e.target.id]] = e.target.value;
+    });
+
+    document.addEventListener('change', function (e) {
+      if (e.target.id === 'sa-state') {
+        page.state = e.target.value;
+        page.page = 1;
+        UI.rerender();
+        return;
+      }
+      if (e.target.id === 'sa-slow') {
+        page.onlySlow = e.target.checked;
+        page.page = 1;
+        UI.rerender();
+        return;
+      }
+      if (NUM_FIELDS[e.target.id]) form[NUM_FIELDS[e.target.id]] = Number(e.target.value);
+      else if (TEXT_FIELDS[e.target.id]) form[TEXT_FIELDS[e.target.id]] = e.target.value;
+    });
+
+    function refreshMarginPreview(node) {
+      const formMargin = form.price - form.acquisitionCost - form.prepCost;
+      const pct = form.price > 0 ? formMargin / form.price : 0;
+      node.className =
+        'mt-4 rounded-xl border p-3.5 text-sm ' +
+        (formMargin < 0
+          ? 'border-error-200 bg-error-50 text-error-700 dark:border-error-500/30 dark:bg-error-500/10 dark:text-error-500'
+          : 'border-success-200 bg-success-50 text-success-700 dark:border-success-500/30 dark:bg-success-500/10 dark:text-success-500');
+      node.textContent = UI.t('stockAdmin.form.marginPreview', {
+        value: UI.fmtCurrency(formMargin),
+        pct: UI.fmtPercent(pct),
+      });
+    }
+
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('[data-new]')) {
+        openForm();
+        return;
+      }
+      const opt = e.target.closest('[data-v-option]');
+      if (opt) {
+        const name = opt.getAttribute('data-v-option');
+        const at = form.options.indexOf(name);
+        if (at === -1) form.options = form.options.concat([name]);
+        else form.options = form.options.filter((o) => o !== name);
+        refreshForm();
+        return;
+      }
+      if (e.target.closest('[data-v-save]')) {
+        DL.saveVehicle({
+          modelId: form.modelId,
+          version: form.version,
+          year: form.year,
+          modelYear: form.modelYear,
+          km: form.km,
+          color: form.color,
+          plateEnd: form.plateEnd,
+          transmission: form.transmission,
+          fuel: form.fuel,
+          doors: form.doors,
+          acquisitionCost: form.acquisitionCost,
+          prepCost: form.prepCost,
+          price: form.price,
+          state: form.state,
+          options: form.options,
+        });
+        UI.closeModal('vehicle-modal');
+        UI.notifySuccess(UI.t('stockAdmin.saved'));
+        return;
+      }
+      const tablePage = e.target.closest('[data-table-page]');
+      if (tablePage) {
+        page.page = Number(tablePage.getAttribute('data-table-page'));
+        UI.rerender();
+      }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

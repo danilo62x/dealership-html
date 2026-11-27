@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Garagem — Concessionária</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/dl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+  <script src="assets/js/pwa.js"></script>
+</head>
+<body data-shell="public">
+  <div id="page"></div>
+
+  <script>
+    // Início: vitrine em destaque com busca rápida, destaques da semana,
+    // chegou agora, categorias e por que comprar aqui.
+    const CATEGORIES = [
+      { key: 'hatch', icon: 'car' },
+      { key: 'sedan', icon: 'car' },
+      { key: 'suv', icon: 'truck' },
+      { key: 'picape', icon: 'truck' },
+      { key: 'utilitario', icon: 'package' },
+    ];
+    const WHY = [
+      { key: 'a', icon: 'calculator' },
+      { key: 'b', icon: 'refresh-cw' },
+      { key: 'c', icon: 'calendar' },
+    ];
+    const PRICE_STEPS = [60000, 90000, 130000, 200000];
+
+    const quick = { brandId: '', category: '', priceMax: '' };
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const s = DL.get();
+      UI.setTitle();
+
+      const showcase = Query.availableStock(s.vehicles);
+      const highlights = Query.weeklyHighlights(s.vehicles, 4);
+      const arrivals = Query.freshArrivals(s.vehicles, 8);
+      const cheapest = showcase.reduce((min, v) => (v.price < min ? v.price : min), showcase.length ? showcase[0].price : 0);
+
+      const control = 'focus-ring w-full rounded-lg border border-themed bg-transparent px-3 py-2.5 text-sm text-body';
+
+      const option = (value, label, selected) =>
+        '<option value="' + esc(value) + '"' + (selected ? ' selected' : '') + ' class="text-gray-900">' + esc(label) + '</option>';
+
+      const quickField = (id, label, options) =>
+        '<div><label class="mb-1 block text-xs text-white/70" for="' + id + '">' + esc(label) + '</label>' +
+        '<select id="' + id + '" class="' + control + ' border-white/20 text-white">' + options + '</select></div>';
+
+      // ---- Vitrine em destaque ----
+      // A capa é `absolute inset-0` e o conteúdo é `relative`: nada de -z-10,
+      // que jogaria a imagem atrás do fundo do layout e sumiria com ela.
+      const hero =
+        '<section class="relative overflow-hidden border-b border-themed">' +
+        '<div class="absolute inset-0">' +
+        '<img src="' + esc(Data.dlImage(Data.STORE.coverSeed, 1600, 900)) + '" alt="" class="h-full w-full object-cover"/>' +
+        '<div class="absolute inset-0 bg-gray-900/80 backdrop-blur-sm"></div></div>' +
+        '<div class="relative mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20">' +
+        '<div class="grid items-start gap-10 lg:grid-cols-[1.15fr_1fr]"><div class="min-w-0">' +
+        '<p class="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/90 backdrop-blur">' +
+        icon('shield-check', { size: 13 }) + esc(t('home.hero.eyebrow')) + '</p>' +
+        '<h1 class="mt-5 text-3xl font-bold text-white sm:text-title-md lg:text-title-lg">' + esc(t('home.hero.title')) + '</h1>' +
+        '<p class="mt-4 max-w-2xl text-base text-white/80">' + esc(t('home.hero.subtitle')) + '</p>' +
+        '<div class="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-white/70">' +
+        '<span class="inline-flex items-center gap-1.5">' + icon('car', { size: 15 }) + esc(UI.fmtNumber(showcase.length) + ' ' + t('home.hero.available')) + '</span>' +
+        '<span class="inline-flex items-center gap-1.5">' + icon('tag', { size: 15 }) + esc(UI.fmtNumber(s.brands.length) + ' ' + t('home.hero.brands')) + '</span>' +
+        '<span class="inline-flex items-center gap-1.5">' + icon('dollar', { size: 15 }) + esc(t('home.hero.fromPrice') + ' ' + UI.fmtCurrency(cheapest)) + '</span>' +
+        '</div>' +
+        '<div class="mt-7 flex flex-wrap items-center gap-3">' +
+        '<a href="estoque.html" class="inline-flex h-11 items-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white transition hover:bg-brand-600">' +
+        icon('car', { size: 16 }) + esc(t('home.hero.cta')) + '</a>' +
+        '<a href="financiamento.html" class="inline-flex h-11 items-center gap-2 rounded-lg border border-white/30 px-5 text-sm font-medium text-white transition hover:bg-white/10">' +
+        esc(t('home.hero.secondary')) + '</a>' +
+        '</div></div>' +
+
+        // ---- Busca rápida ----
+        '<div class="min-w-0 rounded-2xl border border-white/15 bg-white/10 p-6 backdrop-blur">' +
+        '<p class="text-xs uppercase tracking-wider text-white/60">' + esc(t('home.quick.title')) + '</p>' +
+        '<div class="mt-4 space-y-3">' +
+        quickField('q-brand', t('home.quick.brand'),
+          option('', t('home.quick.anyBrand'), !quick.brandId) +
+          s.brands.map((b) => option(b.id, b.name, String(quick.brandId) === String(b.id))).join('')) +
+        quickField('q-cat', t('home.quick.category'),
+          option('', t('home.quick.anyCategory'), !quick.category) +
+          CATEGORIES.map((c) => option(c.key, t('spec.category.' + c.key), quick.category === c.key)).join('')) +
+        quickField('q-price', t('home.quick.priceMax'),
+          option('', t('home.quick.anyPrice'), !quick.priceMax) +
+          PRICE_STEPS.map((p) => option(p, UI.fmtCurrency(p), String(quick.priceMax) === String(p))).join('')) +
+        '<button type="button" data-quick-search class="focus-ring flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-brand-500 text-sm font-medium text-white transition hover:bg-brand-600">' +
+        icon('search', { size: 16 }) + esc(t('home.quick.cta')) + '</button>' +
+        '</div></div>' +
+        '</div></div></section>';
+
+      // ---- Destaques da semana ----
+      const highlightsSection =
+        '<section class="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">' +
+        '<div class="flex flex-wrap items-end justify-between gap-3"><div class="min-w-0">' +
+        '<h2 class="text-title-sm font-bold text-heading">' + esc(t('home.highlights.title')) + '</h2>' +
+        '<p class="mt-1 text-sm text-muted">' + esc(t('home.highlights.subtitle')) + '</p></div>' +
+        '<a href="estoque.html" class="inline-flex items-center gap-1 text-sm font-medium text-brand-500 hover:text-brand-600">' +
+        esc(t('common.viewAll')) + icon('arrow-right', { size: 15 }) + '</a></div>' +
+        (highlights.length
+          ? '<div class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">' + highlights.map((v) => UI.vehicleCard(v)).join('') + '</div>'
+          : '<div class="surface-card mt-6 rounded-2xl border">' +
+            UI.emptyState({ icon: 'car', title: t('stock.empty'), description: t('stock.emptyDesc') }) + '</div>') +
+        '</section>';
+
+      // ---- Chegou agora ----
+      const arrivalsSection =
+        '<section class="border-y border-themed bg-gray-50 py-14 dark:bg-gray-900/40">' +
+        '<div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">' +
+        '<h2 class="text-title-sm font-bold text-heading">' + esc(t('home.arrivals.title')) + '</h2>' +
+        '<p class="mt-1 text-sm text-muted">' + esc(t('home.arrivals.subtitle')) + '</p>' +
+        '<div class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">' +
+        arrivals.slice(0, 4).map((v) => UI.vehicleCard(v, { compact: true })).join('') +
+        '</div></div></section>';
+
+      // ---- Por categoria ----
+      const categoriesSection =
+        '<section class="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">' +
+        '<h2 class="text-title-sm font-bold text-heading">' + esc(t('home.categories.title')) + '</h2>' +
+        '<p class="mt-1 text-sm text-muted">' + esc(t('home.categories.subtitle')) + '</p>' +
+        '<div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">' +
+        CATEGORIES.map(
+          (c) =>
+            '<a href="estoque.html?segmento=' + c.key + '" class="surface-card group flex items-center gap-4 rounded-2xl border p-5 transition hover:shadow-theme-md">' +
+            '<span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500 transition group-hover:bg-brand-500 group-hover:text-white dark:bg-brand-500/15">' +
+            icon(c.icon, { size: 20 }) + '</span>' +
+            '<span class="min-w-0">' +
+            '<span class="block truncate font-semibold text-heading">' + esc(t('spec.category.' + c.key)) + '</span>' +
+            '<span class="block text-xs text-muted">' + esc(t('common.vehiclesCount', { count: Query.countByCategory(showcase, s.models, c.key) })) + '</span>' +
+            '</span></a>'
+        ).join('') +
+        '</div></section>';
+
+      // ---- Por que comprar aqui ----
+      const whySection =
+        '<section class="border-t border-themed bg-gray-50 py-14 dark:bg-gray-900/40">' +
+        '<div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">' +
+        '<h2 class="text-title-sm font-bold text-heading">' + esc(t('home.why.title')) + '</h2>' +
+        '<p class="mt-1 text-sm text-muted">' + esc(t('home.why.subtitle')) + '</p>' +
+        '<div class="mt-6 grid gap-4 lg:grid-cols-3">' +
+        WHY.map(
+          (item) =>
+            '<div class="surface-card rounded-2xl border p-5">' +
+            '<span class="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-500 dark:bg-brand-500/15">' +
+            icon(item.icon, { size: 20 }) + '</span>' +
+            '<h3 class="mt-4 font-semibold text-heading">' + esc(t('home.why.' + item.key + '.title')) + '</h3>' +
+            '<p class="mt-1.5 text-sm text-muted">' + esc(t('home.why.' + item.key + '.text')) + '</p></div>'
+        ).join('') +
+        '</div>' +
+        '<div class="surface-card mt-10 flex flex-col items-start justify-between gap-5 rounded-2xl border p-6 sm:flex-row sm:items-center md:p-8">' +
+        '<div class="min-w-0"><h3 class="text-lg font-semibold text-heading">' + esc(t('home.sell.title')) + '</h3>' +
+        '<p class="mt-1 max-w-xl text-sm text-muted">' + esc(t('home.sell.text')) + '</p></div>' +
+        '<a href="vender-meu-carro.html" class="inline-flex h-11 shrink-0 items-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white transition hover:bg-brand-600">' +
+        icon('calculator', { size: 16 }) + esc(t('home.sell.cta')) + '</a></div>' +
+        '</div></section>';
+
+      document.getElementById('page').innerHTML =
+        '<div>' + hero + highlightsSection + arrivalsSection + categoriesSection + whySection + '</div>';
+    };
+
+    // Handlers da página: ligados UMA vez, no carregamento. `#page` sobrevive ao
+    // re-render, então religar aqui faria o mesmo clique contar duas vezes.
+    document.addEventListener('change', function (e) {
+      if (e.target.id === 'q-brand') quick.brandId = e.target.value;
+      else if (e.target.id === 'q-cat') quick.category = e.target.value;
+      else if (e.target.id === 'q-price') quick.priceMax = e.target.value;
+    });
+
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest('[data-quick-search]')) return;
+      const params = new URLSearchParams();
+      if (quick.brandId) params.set('marca', quick.brandId);
+      if (quick.category) params.set('segmento', quick.category);
+      if (quick.priceMax) params.set('preco', quick.priceMax);
+      location.href = 'estoque.html?' + params.toString();
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

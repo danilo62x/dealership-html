@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Garagem — Concessionária</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/dl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+  <script src="assets/js/pwa.js"></script>
+</head>
+<body data-shell="public">
+  <div id="page"></div>
+
+  <script>
+    // Vender meu carro: a faixa sai na hora e cada ajuste aparece em reais.
+    let saved = null;
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      UI.setTitle(t('appraisal.title'));
+
+      document.getElementById('page').innerHTML =
+        '<div class="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">' +
+        '<header class="mb-6"><h1 class="text-title-sm font-bold text-heading">' + esc(t('appraisal.title')) + '</h1>' +
+        '<p class="mt-1 max-w-2xl text-sm text-muted">' + esc(t('appraisal.subtitle')) + '</p></header>' +
+        UI.tradeInForm({ withSubmit: true }) +
+        (saved
+          ? '<div class="mt-5 flex items-start gap-3 rounded-2xl border border-success-200 bg-success-50 p-5 dark:border-success-500/30 dark:bg-success-500/10">' +
+            icon('check-circle', { size: 20, className: 'mt-0.5 text-success-600' }) +
+            '<div><p class="text-sm font-semibold text-heading">' + esc(t('appraisal.result') + ': ' + UI.fmtCurrency(saved.value)) + '</p>' +
+            '<p class="mt-1 text-sm text-muted">' + esc(t('appraisal.applyToDeal')) + '</p></div></div>'
+          : '') +
+        '</div>';
+    };
+
+    // Ligado uma vez só. O recálculo ao vivo do formulário mora no layout.
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest('[data-ti-submit]')) return;
+      const trade = UI.tradeState;
+      DL.saveTradeIn({
+        customerId: DL.VISITOR_CUSTOMER_ID,
+        modelId: trade.modelId,
+        year: trade.year,
+        km: trade.km,
+        condition: trade.condition,
+        options: trade.options,
+        accepted: false,
+      });
+      saved = UI.tradeAppraisal();
+      UI.notifySuccess(UI.t('appraisal.saved'));
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

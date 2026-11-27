@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Garagem — Concessionária</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/dl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+  <script src="assets/js/pwa.js"></script>
+</head>
+<body data-shell="public">
+  <div id="page"></div>
+
+  <script>
+    // Veículo: galeria, ficha, opcionais, simulador embutido e parecidos.
+    // A rota /veiculo/:slug do React vira ?slug= aqui.
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const s = DL.get();
+      const slug = UI.param('slug');
+      const vehicle = Query.vehicleBySlug(s.vehicles, slug);
+
+      if (!vehicle) {
+        UI.setTitle(t('vehicle.notFound'));
+        window.currentGallerySeeds = [];
+        document.getElementById('page').innerHTML =
+          '<div class="mx-auto max-w-3xl px-4 py-16 sm:px-6 lg:px-8"><div class="surface-card rounded-2xl border">' +
+          UI.emptyState({
+            icon: 'car',
+            title: t('vehicle.notFound'),
+            description: t('vehicle.notFoundDesc'),
+            action:
+              '<a href="estoque.html" class="focus-ring rounded-lg bg-brand-500 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-brand-600">' +
+              esc(t('nav.stock')) + '</a>',
+          }) + '</div></div>';
+        return;
+      }
+
+      const label = Query.vehicleLabel(s.models, s.brands, vehicle);
+      UI.setTitle(label);
+      window.currentGallerySeeds = vehicle.photoSeeds;
+
+      const days = Query.daysInStock(vehicle, UI.now());
+      const similar = Query.similarVehicles(s.vehicles, s.models, vehicle, 4);
+
+      const specRow = (label2, value) =>
+        '<div class="flex items-center justify-between gap-3 border-t border-themed pt-2">' +
+        '<dt class="text-muted">' + esc(label2) + '</dt>' +
+        '<dd class="font-medium text-heading">' + esc(value) + '</dd></div>';
+
+      const options = vehicle.options.length
+        ? '<ul class="mt-3 flex flex-wrap gap-2">' +
+          vehicle.options
+            .map(
+              (opt) =>
+                '<li class="inline-flex items-center gap-1.5 rounded-full border border-themed px-3 py-1.5 text-xs font-medium text-body">' +
+                icon('check', { size: 12, strokeWidth: 2.5, className: 'text-success-500' }) + esc(opt) + '</li>'
+            )
+            .join('') +
+          '</ul>'
+        : '<p class="mt-3 text-sm text-muted">' + esc(t('vehicle.noOptions')) + '</p>';
+
+      document.getElementById('page').innerHTML =
+        '<div class="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">' +
+        UI.breadcrumb([
+          { label: t('nav.home'), href: 'index.html', icon: 'home' },
+          { label: t('nav.stock'), href: 'estoque.html' },
+          { label: label },
+        ]) +
+        '<div class="mt-5 grid gap-8 lg:grid-cols-[1.4fr_1fr]">' +
+        '<div class="min-w-0">' + UI.vehicleGallery(vehicle.photoSeeds, label) +
+        '<div class="mt-6"><h2 class="text-lg font-semibold text-heading">' + esc(t('vehicle.specs')) + '</h2>' +
+        '<div class="mt-3">' + UI.specGrid(vehicle) + '</div></div>' +
+        '<div class="mt-6"><h2 class="text-lg font-semibold text-heading">' + esc(t('vehicle.options')) + '</h2>' + options + '</div>' +
+        '</div>' +
+
+        // ---- Coluna de compra ----
+        '<aside class="min-w-0 space-y-5">' +
+        '<div class="surface-card rounded-2xl border p-5 md:p-6">' +
+        '<div class="flex flex-wrap items-center gap-2">' + UI.stockPill(vehicle.state) + UI.fuelBadge(vehicle.fuel) + '</div>' +
+        '<h1 class="mt-3 text-2xl font-bold text-heading">' + esc(label) + '</h1>' +
+        '<p class="mt-1 text-sm text-muted">' + esc(Query.yearLabel(vehicle) + ' · ' + UI.fmtNumber(vehicle.km) + ' km · ' + vehicle.color) + '</p>' +
+        '<p class="mt-5 text-title-sm font-bold text-brand-600 dark:text-brand-400">' + esc(UI.fmtCurrency(vehicle.price)) + '</p>' +
+        '<dl class="mt-4 space-y-2 text-sm">' +
+        specRow(t('vehicle.arrived'), UI.fmtDate(vehicle.arrivedAt)) +
+        specRow(t('vehicle.daysInStock'), t('common.daysCount', { count: days })) +
+        '</dl>' +
+        (vehicle.state === 'preparacao'
+          ? '<p class="mt-4 flex items-start gap-2 rounded-xl border border-warning-200 bg-warning-50 p-3 text-xs text-warning-700 dark:border-warning-500/30 dark:bg-warning-500/10 dark:text-warning-500">' +
+            icon('alert-triangle', { size: 14, className: 'mt-0.5' }) + esc(t('vehicle.inPrep')) + '</p>'
+          : '') +
+        '<div class="mt-5 flex flex-col gap-2">' +
+        '<a href="test-drive.html?veiculo=' + vehicle.id + '" class="focus-ring flex h-11 items-center justify-center gap-2 rounded-lg bg-brand-500 text-sm font-medium text-white transition hover:bg-brand-600">' +
+        icon('steering', { size: 16 }) + esc(t('vehicle.scheduleDrive')) + '</a>' +
+        '<button type="button" data-offer class="focus-ring flex h-11 items-center justify-center gap-2 rounded-lg border border-themed text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' +
+        icon('handshake', { size: 16 }) + esc(t('vehicle.makeOffer')) + '</button>' +
+        '</div></div>' +
+
+        // ---- Simulador embutido ----
+        '<div><h2 class="mb-3 flex items-center gap-2 text-lg font-semibold text-heading">' +
+        icon('calculator', { size: 18, className: 'text-brand-500' }) + esc(t('vehicle.simulate')) + '</h2>' +
+        UI.financeSimulator(vehicle.price, { showMemo: true }) + '</div>' +
+        '</aside></div>' +
+
+        (similar.length
+          ? '<section class="mt-14"><h2 class="text-title-sm font-bold text-heading">' + esc(t('vehicle.similar')) + '</h2>' +
+            '<div class="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">' +
+            similar.map((v) => UI.vehicleCard(v, { compact: true })).join('') + '</div></section>'
+          : '') +
+        '</div>';
+    };
+
+    // Ligado uma vez só — o simulador e a galeria têm handler próprio no layout.
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest('[data-offer]')) return;
+      UI.notifySuccess(UI.t('vehicle.offerSent'));
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

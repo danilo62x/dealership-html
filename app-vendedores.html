@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Garagem — Concessionária</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="https://cdn.jsdelivr.net/npm/apexcharts@5.3.5/dist/apexcharts.min.js"></script>
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/dl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+  <script src="assets/js/pwa.js"></script>
+</head>
+<body data-shell="app">
+  <div id="page"></div>
+
+  <script>
+    // Vendedores: meta, vendas, margem e comissão derivada por faixa.
+    window.renderPage = function () {
+      const t = UI.t, esc = UI.esc;
+      const s = DL.get();
+      UI.setTitle(t('sellers.title'));
+
+      const rows = Query.sellerPerformance(s.sellers, s.deals, s.vehicles, UI.now(), s.rules);
+
+      const table =
+        '<div class="surface-card overflow-hidden rounded-2xl border"><div class="overflow-x-auto">' +
+        '<table class="w-full text-left text-sm"><thead><tr class="border-b border-themed text-xs text-muted">' +
+        ['seller', 'sales', 'goal', 'revenue', 'margin', 'commission']
+          .map((c) => '<th class="px-5 py-3 font-medium">' + esc(t('sellers.columns.' + c)) + '</th>')
+          .join('') +
+        '</tr></thead><tbody>' +
+        rows
+          .map(
+            (row) =>
+              '<tr class="border-b border-themed last:border-0">' +
+              '<td class="px-5 py-3"><div class="flex items-center gap-3">' + UI.avatar(row.seller.avatar, row.seller.name, 'sm') +
+              '<div class="min-w-0"><span class="block truncate font-medium text-heading">' + esc(row.seller.name) + '</span>' +
+              '<span class="block truncate text-xs text-muted">' + esc(t('sellers.since', { date: UI.fmtDate(row.seller.since) })) + '</span>' +
+              '</div></div></td>' +
+              '<td class="px-5 py-3 font-semibold text-heading">' + row.sales + '</td>' +
+              '<td class="px-5 py-3">' +
+              '<span class="text-xs text-muted">' + esc(t('sellers.goalProgress', { done: row.sales, goal: row.goal })) + '</span>' +
+              '<span class="mt-1 block h-2 w-24 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">' +
+              '<span class="block h-full rounded-full ' + (row.goalPct >= 1 ? 'bg-success-500' : 'bg-brand-500') +
+              '" style="width:' + Math.min(100, Math.round(row.goalPct * 100)) + '%"></span></span></td>' +
+              '<td class="px-5 py-3 text-body">' + esc(UI.fmtCurrency(row.revenue)) + '</td>' +
+              '<td class="px-5 py-3"><span class="font-medium ' +
+              (row.margin < 0 ? 'text-error-600 dark:text-error-500' : 'text-success-600 dark:text-success-500') + '">' +
+              esc(UI.fmtCurrency(row.margin)) + '</span></td>' +
+              '<td class="px-5 py-3 font-semibold text-brand-600 dark:text-brand-400">' + esc(UI.fmtCurrency(row.commission)) +
+              (row.margin > 0
+                ? '<span class="ml-1 text-xs font-normal text-muted">' + esc(UI.fmtPercent(row.commission / row.margin)) + '</span>'
+                : '') +
+              '</td></tr>'
+          )
+          .join('') +
+        '</tbody></table></div></div>';
+
+      document.getElementById('page').innerHTML =
+        '<div>' +
+        UI.pageHeader({
+          title: t('sellers.title'),
+          subtitle: t('sellers.subtitle'),
+          crumbs: [{ label: t('appNav.dashboard'), href: 'app.html', icon: 'dashboard' }, { label: t('sellers.title') }],
+        }) +
+        '<div class="grid gap-5 xl:grid-cols-[1.5fr_1fr]">' + table +
+        '<div class="space-y-5">' +
+        '<div class="surface-card rounded-2xl border p-5 md:p-6">' +
+        '<h2 class="font-semibold text-heading">' + esc(t('sellers.columns.commission')) + '</h2>' +
+        '<div class="mt-3"><div id="commission-chart"></div></div></div>' +
+        UI.commissionTable() +
+        '</div></div></div>';
+
+      UI.chart(document.getElementById('commission-chart'), {
+        type: 'bar',
+        height: 260,
+        series: [{ name: t('sellers.columns.commission'), data: rows.map((r) => r.commission) }],
+        options: {
+          xaxis: { categories: rows.map((r) => r.seller.name.split(' ')[0]) },
+          plotOptions: { bar: { borderRadius: 6, columnWidth: '50%' } },
+        },
+      });
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

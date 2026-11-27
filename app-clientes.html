@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Garagem — Concessionária</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/dl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+  <script src="assets/js/pwa.js"></script>
+</head>
+<body data-shell="app">
+  <div id="page"></div>
+
+  <script>
+    // Clientes: CRUD com histórico de propostas, trocas e veículos comprados.
+    const PAGE_SIZE = 12;
+    const page = { term: '', onlyExpired: false, page: 1, selectedId: null, open: false };
+    const form = { name: '', email: '', phone: '', document: '', cnhUntil: '' };
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const s = DL.get();
+      const today = new Date(UI.now()).toISOString().slice(0, 10);
+      UI.setTitle(t('customers.title'));
+
+      const lower = page.term.trim().toLowerCase();
+      const rows = s.customers.filter(function (c) {
+        if (page.onlyExpired && Query.cnhValid(c, today)) return false;
+        if (!lower) return true;
+        return (c.name + ' ' + c.email + ' ' + c.phone).toLowerCase().indexOf(lower) !== -1;
+      });
+
+      const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+      const current = Math.min(page.page, totalPages);
+      const pageItems = rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+
+      const cnhCell = function (customer) {
+        if (!customer.cnhUntil) return '<span class="text-xs text-muted">' + esc(t('customers.cnhMissing')) + '</span>';
+        const valid = Query.cnhValid(customer, today);
+        return (
+          '<span class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ' +
+          (valid
+            ? 'bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-500'
+            : 'bg-error-50 text-error-600 dark:bg-error-500/15 dark:text-error-500') + '">' +
+          icon(valid ? 'check' : 'ban', { size: 11 }) +
+          esc(valid
+            ? t('customers.cnhValid', { date: UI.fmtDate(customer.cnhUntil) })
+            : t('customers.cnhExpired', { date: UI.fmtDate(customer.cnhUntil) })) +
+          '</span>'
+        );
+      };
+
+      const table = pageItems.length
+        ? '<div class="surface-card overflow-hidden rounded-2xl border"><div class="overflow-x-auto">' +
+          '<table class="w-full text-left text-sm"><thead><tr class="border-b border-themed text-xs text-muted">' +
+          ['name', 'contact', 'document', 'cnh', 'deals', 'since']
+            .map((c) => '<th class="px-5 py-3 font-medium">' + esc(t('customers.columns.' + c)) + '</th>')
+            .join('') +
+          '<th class="px-5 py-3 font-medium"></th></tr></thead><tbody>' +
+          pageItems
+            .map(
+              (customer) =>
+                '<tr data-open="' + customer.id + '" class="cursor-pointer border-b border-themed last:border-0 hover:bg-gray-50 dark:hover:bg-white/5">' +
+                '<td class="px-5 py-3"><div class="flex items-center gap-3">' + UI.avatar(customer.avatar, customer.name, 'sm') +
+                '<span class="font-medium text-heading">' + esc(customer.name) + '</span></div></td>' +
+                '<td class="px-5 py-3 text-body"><span class="block truncate text-xs">' + esc(customer.email) + '</span>' +
+                '<span class="block text-xs text-muted">' + esc(customer.phone) + '</span></td>' +
+                '<td class="px-5 py-3 text-xs text-muted">' + esc(customer.document) + '</td>' +
+                '<td class="px-5 py-3">' + cnhCell(customer) + '</td>' +
+                '<td class="px-5 py-3 text-body">' + Query.dealsOfCustomer(s.deals, customer.id).length + '</td>' +
+                '<td class="px-5 py-3 text-xs text-muted">' + esc(UI.fmtDate(customer.createdAt)) + '</td>' +
+                '<td class="px-5 py-3 text-right">' +
+                '<button type="button" data-remove="' + customer.id + '" title="' + esc(t('common.remove')) +
+                '" aria-label="' + esc(t('common.remove')) + '" class="text-muted transition hover:text-error-600">' +
+                icon('trash', { size: 16 }) + '</button></td></tr>'
+            )
+            .join('') +
+          '</tbody></table></div></div>' +
+          '<div class="mt-6">' + UI.pagination(current, totalPages) + '</div>'
+        : '<div class="surface-card rounded-2xl border">' +
+          UI.emptyState({ icon: 'users', title: t('customers.empty'), description: t('customers.emptyDesc') }) + '</div>';
+
+      // ---- Gaveta do histórico ----
+      const selected = page.selectedId ? Query.customerById(s.customers, page.selectedId) : null;
+      let drawerHtml = '';
+      if (selected) {
+        const history = Query.dealsOfCustomer(s.deals, selected.id);
+        const bought = history.filter((d) => d.stage === 'aprovada');
+        const trades = Query.tradeInsOfCustomer(s.tradeIns, selected.id);
+
+        const boughtList = bought.length
+          ? '<ul class="divide-y divide-themed">' +
+            bought
+              .map(function (deal) {
+                const vehicle = Query.vehicleById(s.vehicles, deal.vehicleId);
+                return (
+                  '<li class="flex items-center justify-between gap-3 py-2.5">' +
+                  '<a href="app-proposta.html?id=' + deal.id + '" class="min-w-0 flex-1 truncate text-sm text-heading hover:text-brand-600">' +
+                  esc(vehicle ? Query.vehicleLabel(s.models, s.brands, vehicle) : '—') + '</a>' +
+                  '<span class="shrink-0 text-sm font-semibold text-heading">' + esc(UI.fmtCurrency(Query.dealPrice(deal, vehicle))) + '</span></li>'
+                );
+              })
+              .join('') +
+            '</ul>'
+          : '<p class="text-sm text-muted">' + esc(t('customers.noHistory')) + '</p>';
+
+        const historyList = history.length
+          ? '<ul class="divide-y divide-themed">' +
+            history
+              .slice(0, 10)
+              .map(function (deal) {
+                const vehicle = Query.vehicleById(s.vehicles, deal.vehicleId);
+                return (
+                  '<li class="flex items-center gap-3 py-2.5">' + UI.dealStagePill(deal.stage) +
+                  '<a href="app-proposta.html?id=' + deal.id + '" class="min-w-0 flex-1 truncate text-sm text-body hover:text-brand-600">' +
+                  esc(vehicle ? Query.vehicleLabel(s.models, s.brands, vehicle) : '—') + '</a>' +
+                  '<span class="shrink-0 text-xs text-muted">' + esc(UI.fmtDate(deal.movedAt)) + '</span></li>'
+                );
+              })
+              .join('') +
+            '</ul>'
+          : '<p class="text-sm text-muted">' + esc(t('customers.noHistory')) + '</p>';
+
+        drawerHtml = UI.drawer('customer-drawer', {
+          title: t('customers.historyTitle'),
+          subtitle: selected.name,
+          width: 'max-w-lg',
+          body:
+            '<div class="space-y-5"><div class="flex items-center gap-3">' + UI.avatar(selected.avatar, selected.name, 'lg') +
+            '<div class="min-w-0"><p class="truncate font-semibold text-heading">' + esc(selected.name) + '</p>' +
+            '<p class="truncate text-xs text-muted">' + esc(selected.email) + '</p>' +
+            '<p class="mt-1">' + cnhCell(selected) + '</p></div></div>' +
+            '<div><h4 class="mb-2 text-sm font-semibold text-heading">' + esc(t('customers.bought')) + '</h4>' + boughtList + '</div>' +
+            '<div><h4 class="mb-2 text-sm font-semibold text-heading">' + esc(t('deals.title')) + '</h4>' + historyList + '</div>' +
+            (trades.length
+              ? '<div><h4 class="mb-2 text-sm font-semibold text-heading">' + esc(t('appraisals.title')) + '</h4>' +
+                '<ul class="divide-y divide-themed">' +
+                trades
+                  .slice(0, 6)
+                  .map(
+                    (trade) =>
+                      '<li class="flex items-center justify-between gap-3 py-2.5">' +
+                      '<span class="min-w-0 flex-1 truncate text-sm text-body">' +
+                      esc(Query.modelLabel(s.models, s.brands, trade.modelId) + ' · ' + trade.year) + '</span>' +
+                      '<span class="shrink-0 text-xs text-muted">' + esc(UI.fmtDate(trade.createdAt)) + '</span></li>'
+                  )
+                  .join('') +
+                '</ul></div>'
+              : '') +
+            '</div>',
+        });
+      }
+
+      document.getElementById('page').innerHTML =
+        '<div>' +
+        UI.pageHeader({
+          title: t('customers.title'),
+          subtitle: t('customers.subtitle'),
+          crumbs: [{ label: t('appNav.dashboard'), href: 'app.html', icon: 'dashboard' }, { label: t('customers.title') }],
+          action:
+            '<button type="button" data-new class="focus-ring flex h-11 items-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white transition hover:bg-brand-600">' +
+            icon('plus', { size: 16 }) + esc(t('customers.new')) + '</button>',
+        }) +
+        UI.filterBar({
+          searchId: 'cu-term',
+          search: page.term,
+          searchPlaceholder: t('customers.searchPlaceholder'),
+          controls:
+            '<label class="flex items-center gap-2 text-sm text-muted">' +
+            '<input id="cu-expired" type="checkbox"' + (page.onlyExpired ? ' checked' : '') +
+            ' class="h-4 w-4 rounded border-themed accent-brand-500"/>' + esc(t('customers.onlyExpired')) + '</label>',
+        }) +
+        table + drawerHtml +
+        '</div>';
+    };
+
+    // ---- Modal de novo cliente ---------------------------------------------
+
+    function openForm() {
+      const t = UI.t, esc = UI.esc;
+      if (document.getElementById('customer-modal')) return;
+      const control = 'focus-ring w-full rounded-lg border border-themed bg-transparent px-3 py-2.5 text-sm text-body';
+      const field = (id, label, type, value) =>
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading" for="' + id + '">' + esc(label) + '</label>' +
+        '<input id="' + id + '" type="' + type + '" value="' + esc(value) + '" class="' + control + '"/></div>';
+
+      UI.openModal(
+        UI.modal('customer-modal', {
+          title: t('customers.new'),
+          body:
+            '<div class="space-y-4">' +
+            field('c-name', t('customers.columns.name'), 'text', form.name) +
+            '<div class="grid gap-4 sm:grid-cols-2">' +
+            field('c-email', t('auth.email'), 'email', form.email) +
+            field('c-phone', t('drive.yourPhone'), 'text', form.phone) +
+            field('c-doc', t('customers.columns.document'), 'text', form.document) +
+            field('c-cnh', t('drive.cnh'), 'date', form.cnhUntil) +
+            '</div></div>',
+          footer:
+            '<button type="button" data-modal-close="customer-modal" class="focus-ring rounded-lg border border-themed px-4 py-2 text-sm font-medium text-body">' +
+            esc(t('common.cancel')) + '</button>' +
+            '<button type="button" data-c-save class="focus-ring rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-600">' +
+            esc(t('common.save')) + '</button>',
+        })
+      );
+    }
+
+    // ---- Handlers: ligados UMA vez, no carregamento -------------------------
+
+    const FORM_FIELDS = { 'c-name': 'name', 'c-email': 'email', 'c-phone': 'phone', 'c-doc': 'document', 'c-cnh': 'cnhUntil' };
+
+    document.addEventListener('input', function (e) {
+      if (e.target.id === 'cu-term') {
+        page.term = e.target.value;
+        page.page = 1;
+        UI.rerender();
+        return;
+      }
+      if (FORM_FIELDS[e.target.id]) form[FORM_FIELDS[e.target.id]] = e.target.value;
+    });
+
+    document.addEventListener('change', function (e) {
+      if (e.target.id === 'cu-expired') {
+        page.onlyExpired = e.target.checked;
+        page.page = 1;
+        UI.rerender();
+        return;
+      }
+      if (FORM_FIELDS[e.target.id]) form[FORM_FIELDS[e.target.id]] = e.target.value;
+    });
+
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('[data-new]')) {
+        openForm();
+        return;
+      }
+      if (e.target.closest('[data-c-save]')) {
+        DL.saveCustomer({
+          name: form.name,
+          email: form.email,
+          phone: form.phone,
+          document: form.document,
+          cnhUntil: form.cnhUntil ? new Date(form.cnhUntil + 'T12:00:00').toISOString() : null,
+        });
+        UI.closeModal('customer-modal');
+        form.name = '';
+        form.email = '';
+        form.phone = '';
+        form.document = '';
+        form.cnhUntil = '';
+        UI.notifySuccess(UI.t('customers.saved'));
+        return;
+      }
+      const remove = e.target.closest('[data-remove]');
+      if (remove) {
+        e.stopPropagation();
+        DL.removeCustomer(Number(remove.getAttribute('data-remove')));
+        UI.notifySuccess(UI.t('customers.removed'));
+        return;
+      }
+      if (e.target.closest('[data-drawer-close]') || e.target.closest('[data-drawer-backdrop]')) {
+        page.selectedId = null;
+        UI.rerender();
+        return;
+      }
+      const pageBtn = e.target.closest('[data-page]');
+      if (pageBtn) {
+        page.page = Number(pageBtn.getAttribute('data-page'));
+        UI.rerender();
+        return;
+      }
+      const row = e.target.closest('[data-open]');
+      if (row) {
+        page.selectedId = Number(row.getAttribute('data-open'));
+        UI.rerender();
+      }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

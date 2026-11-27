@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Garagem — Concessionária</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/dl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+  <script src="assets/js/pwa.js"></script>
+</head>
+<body data-shell="app">
+  <div id="page"></div>
+
+  <script>
+    // Avaliações de troca recebidas, com a memória do cálculo na gaveta lateral
+    // e o aceite.
+    const page = { term: '', status: '', selectedId: null };
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const s = DL.get();
+      const now = UI.now();
+      UI.setTitle(t('appraisals.title'));
+
+      const lower = page.term.trim().toLowerCase();
+      const rows = s.tradeIns
+        .filter(function (tradeIn) {
+          if (page.status === 'accepted' && !tradeIn.accepted) return false;
+          if (page.status === 'pending' && tradeIn.accepted) return false;
+          if (!lower) return true;
+          const customer = Query.customerById(s.customers, tradeIn.customerId);
+          const model = Query.modelLabel(s.models, s.brands, tradeIn.modelId);
+          return ((customer ? customer.name : '') + ' ' + model).toLowerCase().indexOf(lower) !== -1;
+        })
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+      const acceptedPill = (accepted) =>
+        '<span class="rounded-full px-2.5 py-1 text-xs font-medium ' +
+        (accepted
+          ? 'bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-500'
+          : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300') + '">' +
+        esc(accepted ? t('appraisal.accepted') : t('appraisal.pending')) + '</span>';
+
+      const table = rows.length
+        ? '<div class="surface-card overflow-hidden rounded-2xl border"><div class="overflow-x-auto">' +
+          '<table class="w-full text-left text-sm"><thead><tr class="border-b border-themed text-xs text-muted">' +
+          ['customer', 'model', 'year', 'km', 'condition', 'value', 'deal', 'accepted']
+            .map((c) => '<th class="px-5 py-3 font-medium">' + esc(t('appraisals.columns.' + c)) + '</th>')
+            .join('') +
+          '</tr></thead><tbody>' +
+          rows
+            .slice(0, 30)
+            .map(function (tradeIn) {
+              const appraisal = Query.appraiseTradeIn(tradeIn, s.models, s.rules, now);
+              const customer = Query.customerById(s.customers, tradeIn.customerId);
+              return (
+                '<tr data-open="' + tradeIn.id + '" class="cursor-pointer border-b border-themed last:border-0 hover:bg-gray-50 dark:hover:bg-white/5">' +
+                '<td class="px-5 py-3 font-medium text-heading">' + esc(customer ? customer.name : '—') +
+                '<span class="block text-xs font-normal text-muted">' + esc(UI.fmtDate(tradeIn.createdAt)) + '</span></td>' +
+                '<td class="px-5 py-3 text-body">' + esc(Query.modelLabel(s.models, s.brands, tradeIn.modelId)) + '</td>' +
+                '<td class="px-5 py-3 text-body">' + tradeIn.year + '</td>' +
+                '<td class="px-5 py-3 text-body">' + esc(UI.fmtNumber(tradeIn.km)) + '</td>' +
+                '<td class="px-5 py-3">' + UI.conditionPill(tradeIn.condition) + '</td>' +
+                '<td class="px-5 py-3 font-semibold text-heading">' + esc(UI.fmtCurrency(appraisal.value)) + '</td>' +
+                '<td class="px-5 py-3 text-body">' +
+                (tradeIn.dealId
+                  ? '<a href="app-proposta.html?id=' + tradeIn.dealId + '" data-stop class="text-brand-500 hover:text-brand-600">#' + tradeIn.dealId + '</a>'
+                  : '<span class="text-muted">' + esc(t('appraisals.standalone')) + '</span>') +
+                '</td>' +
+                '<td class="px-5 py-3">' + acceptedPill(tradeIn.accepted) + '</td></tr>'
+              );
+            })
+            .join('') +
+          '</tbody></table></div></div>'
+        : '<div class="surface-card rounded-2xl border">' +
+          UI.emptyState({ icon: 'calculator', title: t('appraisals.empty'), description: t('appraisals.emptyDesc') }) + '</div>';
+
+      // ---- Gaveta com a memória da avaliação ----
+      const selected = page.selectedId ? Query.tradeInById(s.tradeIns, page.selectedId) : null;
+      let drawerHtml = '';
+      if (selected) {
+        const detail = Query.appraiseTradeIn(selected, s.models, s.rules, now);
+        const customer = Query.customerById(s.customers, selected.customerId);
+        const box = (label, value) =>
+          '<div class="rounded-xl border border-themed p-3"><dt class="text-xs text-muted">' + esc(label) + '</dt>' +
+          '<dd class="mt-0.5 font-medium text-heading">' + value + '</dd></div>';
+
+        drawerHtml = UI.drawer('appraisal-drawer', {
+          title: t('appraisals.detail'),
+          subtitle: Query.modelLabel(s.models, s.brands, selected.modelId),
+          width: 'max-w-lg',
+          body:
+            '<div class="space-y-4"><dl class="grid grid-cols-2 gap-3 text-sm">' +
+            box(t('appraisals.columns.customer'), esc(customer ? customer.name : '—')) +
+            box(t('appraisals.columns.year'), String(selected.year)) +
+            box(t('appraisals.columns.km'), esc(UI.fmtNumber(selected.km) + ' km')) +
+            box(t('appraisals.columns.condition'), UI.conditionPill(selected.condition)) +
+            '</dl>' +
+            (selected.options.length
+              ? '<div><p class="mb-1.5 text-xs text-muted">' + esc(t('vehicle.options')) + '</p>' +
+                '<ul class="flex flex-wrap gap-1.5">' +
+                selected.options.map((o) => '<li class="rounded-full border border-themed px-2.5 py-1 text-xs text-body">' + esc(o) + '</li>').join('') +
+                '</ul></div>'
+              : '') +
+            UI.appraisalBreakdown(detail, true) +
+            '</div>',
+          footer:
+            '<div class="flex gap-2">' +
+            '<button type="button" data-accept="' + selected.id + '" class="focus-ring flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-success-500 text-sm font-medium text-white transition hover:bg-success-600">' +
+            icon('check', { size: 16 }) + esc(t('appraisals.accept')) + '</button>' +
+            '<button type="button" data-reject="' + selected.id + '" class="focus-ring flex h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-themed text-sm font-medium text-body">' +
+            icon('x', { size: 16 }) + esc(t('appraisals.reject')) + '</button></div>',
+        });
+      }
+
+      document.getElementById('page').innerHTML =
+        '<div>' +
+        UI.pageHeader({
+          title: t('appraisals.title'),
+          subtitle: t('appraisals.subtitle'),
+          crumbs: [{ label: t('appNav.dashboard'), href: 'app.html', icon: 'dashboard' }, { label: t('appraisals.title') }],
+        }) +
+        UI.filterBar({
+          searchId: 'ap-term',
+          search: page.term,
+          searchPlaceholder: t('common.search'),
+          controls: UI.filterSelect({
+            id: 'ap-status',
+            label: t('common.status'),
+            value: page.status,
+            options: [
+              { value: '', label: t('common.all') },
+              { value: 'accepted', label: t('appraisal.accepted') },
+              { value: 'pending', label: t('appraisal.pending') },
+            ],
+          }),
+        }) +
+        table + drawerHtml +
+        '</div>';
+    };
+
+    // Handlers ligados uma vez só, no carregamento.
+    document.addEventListener('input', function (e) {
+      if (e.target.id !== 'ap-term') return;
+      page.term = e.target.value;
+      UI.rerender();
+    });
+
+    document.addEventListener('change', function (e) {
+      if (e.target.id !== 'ap-status') return;
+      page.status = e.target.value;
+      UI.rerender();
+    });
+
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('[data-stop]')) return;
+
+      const accept = e.target.closest('[data-accept]');
+      if (accept) {
+        DL.setTradeInAccepted(Number(accept.getAttribute('data-accept')), true);
+        page.selectedId = null;
+        UI.notifySuccess(UI.t('appraisals.updated'));
+        return;
+      }
+      const reject = e.target.closest('[data-reject]');
+      if (reject) {
+        DL.setTradeInAccepted(Number(reject.getAttribute('data-reject')), false);
+        page.selectedId = null;
+        UI.notifySuccess(UI.t('appraisals.updated'));
+        return;
+      }
+      if (e.target.closest('[data-drawer-close]') || e.target.closest('[data-drawer-backdrop]')) {
+        page.selectedId = null;
+        UI.rerender();
+        return;
+      }
+      const row = e.target.closest('[data-open]');
+      if (row) {
+        page.selectedId = Number(row.getAttribute('data-open'));
+        UI.rerender();
+      }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

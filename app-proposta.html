@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Garagem — Concessionária</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/dl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+  <script src="assets/js/pwa.js"></script>
+</head>
+<body data-shell="app">
+  <div id="page"></div>
+
+  <script>
+    // Proposta: veículo, financiamento simulado com a memória do cálculo,
+    // troca avaliada, desconto, margem, comissão e aprovação.
+    let discount = null;
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const s = DL.get();
+      const now = UI.now();
+      const id = Number(UI.param('id'));
+      const deal = Query.dealById(s.deals, id);
+      const vehicle = deal ? Query.vehicleById(s.vehicles, deal.vehicleId) : undefined;
+
+      if (!deal || !vehicle) {
+        UI.setTitle(t('deal.notFound'));
+        document.getElementById('page').innerHTML =
+          '<div class="surface-card rounded-2xl border">' +
+          UI.emptyState({
+            icon: 'handshake',
+            title: t('deal.notFound'),
+            action:
+              '<a href="app-propostas.html" class="focus-ring rounded-lg bg-brand-500 px-5 py-2.5 text-sm font-medium text-white">' +
+              esc(t('deal.backToBoard')) + '</a>',
+          }) + '</div>';
+        return;
+      }
+
+      UI.setTitle(t('deal.title') + ' #' + id);
+      if (discount === null) discount = deal.discount;
+
+      const label = Query.vehicleLabel(s.models, s.brands, vehicle);
+      const customer = Query.customerById(s.customers, deal.customerId);
+      const seller = Query.sellerById(s.sellers, deal.sellerId);
+      const tradeIn = deal.tradeInId ? Query.tradeInById(s.tradeIns, deal.tradeInId) : undefined;
+      const appraisal = tradeIn ? Query.appraiseTradeIn(tradeIn, s.models, s.rules, now) : null;
+      const tradeValue = tradeIn && tradeIn.accepted && appraisal ? appraisal.value : 0;
+
+      const simulation = deal.finance
+        ? Query.simulate(
+            {
+              price: Math.max(0, vehicle.price - discount),
+              down: deal.finance.down,
+              months: deal.finance.months,
+              rate: deal.finance.monthlyRate,
+              tradeIn: tradeValue,
+            },
+            s.rules
+          )
+        : null;
+
+      const finalPrice = Math.max(0, vehicle.price - discount);
+      const marginValue = Query.margin(vehicle, finalPrice);
+      const control = 'focus-ring w-full rounded-lg border border-themed bg-transparent px-3 py-2.5 text-sm text-body';
+
+      // ---- Veículo ----
+      const vehicleSection =
+        '<section class="surface-card rounded-2xl border p-5 md:p-6">' +
+        '<h2 class="mb-4 font-semibold text-heading">' + esc(t('deal.vehicleSection')) + '</h2>' +
+        '<div class="flex flex-col gap-4 sm:flex-row">' +
+        '<img src="' + esc(Data.dlImage(vehicle.photoSeeds[0] || vehicle.slug, 320, 220)) + '" alt="' + esc(label) +
+        '" class="h-32 w-full shrink-0 rounded-xl object-cover sm:w-48"/>' +
+        '<div class="min-w-0 flex-1">' +
+        '<a href="app-veiculo.html?id=' + vehicle.id + '" class="font-semibold text-heading hover:text-brand-600">' + esc(label) + '</a>' +
+        '<p class="mt-0.5 text-sm text-muted">' + esc(Query.yearLabel(vehicle) + ' · ' + UI.fmtNumber(vehicle.km) + ' km · ' + vehicle.color) + '</p>' +
+        '<div class="mt-3 flex flex-wrap items-center gap-3">' + UI.dealStagePill(deal.stage) +
+        '<span class="text-sm font-bold text-heading">' + esc(UI.fmtCurrency(vehicle.price)) + '</span></div>' +
+        (deal.stage === 'perdida' && deal.lostReason
+          ? '<p class="mt-3 flex items-center gap-2 text-xs text-error-600 dark:text-error-500">' + icon('ban', { size: 14 }) +
+            esc(t('deals.lostReason') + ': ' + deal.lostReason) + '</p>'
+          : '') +
+        '</div></div></section>';
+
+      // ---- Financiamento ----
+      const cell = (label2, value, cls) =>
+        '<div class="rounded-xl border border-themed p-3.5"><dt class="text-xs text-muted">' + esc(label2) + '</dt>' +
+        '<dd class="mt-1 text-sm font-semibold ' + (cls || 'text-heading') + '">' + esc(value) + '</dd></div>';
+
+      const financeSection =
+        '<section class="surface-card rounded-2xl border p-5 md:p-6">' +
+        '<h2 class="mb-4 font-semibold text-heading">' + esc(t('deal.financeSection')) + '</h2>' +
+        (simulation
+          ? '<dl class="mb-4 grid gap-3 sm:grid-cols-4">' +
+            cell(t('finance.down'), UI.fmtCurrency(simulation.down)) +
+            cell(t('finance.months'), t('finance.monthsUnit', { months: simulation.months })) +
+            cell(t('finance.installment'), UI.fmtCurrency(simulation.installment), 'text-brand-600 dark:text-brand-400') +
+            cell(t('finance.cet'), UI.fmtRate(simulation.cet)) +
+            '</dl>' + UI.financeMemo(simulation, true)
+          : '<p class="text-sm text-muted">' + esc(t('deal.noFinance')) + '</p>') +
+        '</section>';
+
+      // ---- Troca ----
+      const tradeSection =
+        '<section class="surface-card rounded-2xl border p-5 md:p-6">' +
+        '<h2 class="mb-4 font-semibold text-heading">' + esc(t('deal.tradeSection')) + '</h2>' +
+        (tradeIn && appraisal
+          ? '<div class="mb-4 flex flex-wrap items-center gap-3 text-sm">' +
+            '<span class="font-medium text-heading">' + esc(Query.modelLabel(s.models, s.brands, tradeIn.modelId)) + '</span>' +
+            '<span class="text-muted">' + esc(tradeIn.year + ' · ' + UI.fmtNumber(tradeIn.km) + ' km') + '</span>' +
+            UI.conditionPill(tradeIn.condition) +
+            '<span class="rounded-full px-2.5 py-1 text-xs font-medium ' +
+            (tradeIn.accepted
+              ? 'bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-500'
+              : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300') + '">' +
+            esc(tradeIn.accepted ? t('appraisal.accepted') : t('appraisal.pending')) + '</span></div>' +
+            UI.appraisalBreakdown(appraisal, true) +
+            '<div class="mt-4 flex flex-wrap gap-2">' +
+            '<button type="button" data-toggle-trade="' + tradeIn.id + '" data-accepted="' + (tradeIn.accepted ? '1' : '0') +
+            '" class="focus-ring rounded-lg border border-themed px-4 py-2 text-sm font-medium text-body">' +
+            esc(tradeIn.accepted ? t('deal.rejectTrade') : t('deal.acceptTrade')) + '</button></div>' +
+            '<p class="mt-3 text-xs text-muted">' + esc(t('appraisal.applyToDeal')) + '</p>'
+          : '<p class="text-sm text-muted">' + esc(t('deal.noTrade')) + '</p>') +
+        '</section>';
+
+      // ---- Desconto e aprovação ----
+      const row = (label2, value, cls) =>
+        '<div class="flex items-center justify-between gap-3 border-t border-themed pt-2.5">' +
+        '<dt class="text-muted">' + esc(label2) + '</dt><dd class="' + (cls || 'font-semibold text-heading') + '">' + value + '</dd></div>';
+
+      const approval =
+        '<section class="surface-card rounded-2xl border p-5 md:p-6">' +
+        '<h2 class="mb-4 font-semibold text-heading">' + esc(t('deal.approvalSection')) + '</h2>' +
+        '<div class="mb-4 flex items-center gap-3">' + UI.avatar(seller && seller.avatar, seller && seller.name, 'sm') +
+        '<div class="min-w-0"><p class="truncate text-sm font-medium text-heading">' + esc(seller ? seller.name : '—') + '</p>' +
+        '<p class="truncate text-xs text-muted">' + esc(customer ? customer.name : '—') + '</p></div></div>' +
+        '<label class="mb-1.5 block text-sm font-medium text-heading" for="d-discount">' + esc(t('deal.discount')) + '</label>' +
+        '<input id="d-discount" type="number" min="0" max="' + vehicle.price + '" step="100" value="' + discount + '" class="' + control + '"/>' +
+        '<dl class="mt-4 space-y-2.5 text-sm">' +
+        row(t('deal.finalPrice'), esc(UI.fmtCurrency(finalPrice))) +
+        row(
+          t('deal.marginAfter'),
+          esc(UI.fmtCurrency(marginValue)) +
+            '<span class="ml-1 text-xs font-normal text-muted">' + esc(UI.fmtPercent(Query.marginPct(vehicle, finalPrice))) + '</span>',
+          'font-semibold ' + (marginValue < 0 ? 'text-error-600 dark:text-error-500' : 'text-success-600 dark:text-success-500')
+        ) +
+        row(
+          t('deal.commission'),
+          esc(UI.fmtCurrency(Query.commission(marginValue, s.rules))) +
+            '<span class="ml-1 text-xs font-normal text-muted">' + esc(UI.fmtPercent(Query.commissionRate(marginValue, s.rules))) + '</span>'
+        ) +
+        '</dl>' +
+        '<div class="mt-5 flex flex-col gap-2">' +
+        '<button type="button" data-save-discount class="focus-ring flex h-11 items-center justify-center gap-2 rounded-lg border border-themed text-sm font-medium text-body">' +
+        icon('edit', { size: 16 }) + esc(t('common.save')) + '</button>' +
+        '<button type="button" data-approve' + (deal.stage === 'aprovada' ? ' disabled' : '') +
+        ' class="focus-ring flex h-11 items-center justify-center gap-2 rounded-lg bg-success-500 text-sm font-medium text-white transition hover:bg-success-600 disabled:opacity-50">' +
+        icon('check-circle', { size: 16 }) + esc(t('deal.approve')) + '</button>' +
+        '<button type="button" data-close-sale' + (deal.stage !== 'aprovada' ? ' disabled' : '') +
+        ' class="focus-ring flex h-11 items-center justify-center gap-2 rounded-lg bg-brand-500 text-sm font-medium text-white transition hover:bg-brand-600 disabled:opacity-50">' +
+        icon('dollar', { size: 16 }) + esc(t('deal.closeSale')) + '</button>' +
+        '<button type="button" data-lose' + (deal.stage === 'perdida' ? ' disabled' : '') +
+        ' class="focus-ring flex h-11 items-center justify-center gap-2 rounded-lg border border-error-200 text-sm font-medium text-error-600 transition hover:bg-error-50 disabled:opacity-50 dark:border-error-500/30 dark:hover:bg-error-500/10">' +
+        icon('ban', { size: 16 }) + esc(t('deal.lose')) + '</button>' +
+        '</div>' +
+        '<p class="mt-4 text-xs text-muted">' + esc(t('deals.approvedNote')) + '</p>' +
+        '</section>';
+
+      document.getElementById('page').innerHTML =
+        '<div>' +
+        UI.pageHeader({
+          title: t('deal.title') + ' #' + deal.id,
+          subtitle: (customer ? customer.name : '—') + ' · ' + UI.fmtDate(deal.createdAt),
+          crumbs: [
+            { label: t('appNav.dashboard'), href: 'app.html', icon: 'dashboard' },
+            { label: t('deals.title'), href: 'app-propostas.html' },
+            { label: '#' + deal.id },
+          ],
+          action:
+            '<a href="app-propostas.html" class="focus-ring flex h-11 items-center gap-2 rounded-lg border border-themed px-5 text-sm font-medium text-body">' +
+            icon('arrow-right', { size: 16, className: 'rotate-180' }) + esc(t('deal.backToBoard')) + '</a>',
+        }) +
+        '<div class="grid gap-5 xl:grid-cols-[1.4fr_1fr]">' +
+        '<div class="min-w-0 space-y-5">' + vehicleSection + financeSection + tradeSection + '</div>' +
+        '<aside class="min-w-0 space-y-5">' + approval + '</aside>' +
+        '</div></div>';
+    };
+
+    // Handlers ligados uma vez só, no carregamento.
+    document.addEventListener('input', function (e) {
+      if (e.target.id !== 'd-discount') return;
+      discount = Math.max(0, Number(e.target.value));
+      UI.rerender();
+    });
+
+    document.addEventListener('click', function (e) {
+      const id = Number(UI.param('id'));
+      const s = DL.get();
+      const deal = Query.dealById(s.deals, id);
+      if (!deal) return;
+      const vehicle = Query.vehicleById(s.vehicles, deal.vehicleId);
+      const label = vehicle ? Query.vehicleLabel(s.models, s.brands, vehicle) : UI.t('common.vehicle');
+
+      const toggle = e.target.closest('[data-toggle-trade]');
+      if (toggle) {
+        DL.setTradeInAccepted(Number(toggle.getAttribute('data-toggle-trade')), toggle.getAttribute('data-accepted') !== '1');
+        UI.notify(UI.t('appraisals.updated'), 'success');
+        return;
+      }
+      if (e.target.closest('[data-save-discount]')) {
+        DL.saveDeal({ id: id, discount: discount });
+        UI.notify(UI.t('vehicleAdmin.saved'), 'success');
+        return;
+      }
+      if (e.target.closest('[data-approve]')) {
+        DL.moveDeal(id, 'aprovada');
+        UI.notify(UI.t('deals.reserved', { name: label }), 'warning');
+        return;
+      }
+      if (e.target.closest('[data-close-sale]')) {
+        DL.closeSale(id);
+        UI.notify(UI.t('deal.closed'), 'success');
+        return;
+      }
+      if (e.target.closest('[data-lose]')) {
+        DL.moveDeal(id, 'perdida', 'Desistiu da compra');
+        UI.notify(UI.t('deals.released', { name: label }), 'info');
+      }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Garagem — Concessionária</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/dl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+  <script src="assets/js/pwa.js"></script>
+</head>
+<body data-shell="app">
+  <div id="page"></div>
+
+  <script>
+    // Agenda do dia. Os dois choques — veículo e vendedor — aparecem separados,
+    // como manda a regra 3 do vertical.
+    const RANGE = 14;
+    let offset = 0;
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const s = DL.get();
+      UI.setTitle(t('drives.title'));
+
+      const date = Data.dayKey(offset);
+      const rows = Query.drivesOfDay(s.drives, date);
+
+      const conflicts = {};
+      let conflictCount = 0;
+      rows.forEach(function (d) {
+        const clash = Query.driveConflict(d, s.drives);
+        if (clash.vehicle || clash.seller) {
+          conflicts[d.id] = clash;
+          conflictCount++;
+        }
+      });
+
+      const days = Array.from({ length: RANGE }, (_, i) => i - 3);
+
+      const ruler =
+        '<div class="surface-card no-scrollbar mb-5 flex gap-2 overflow-x-auto rounded-2xl border p-3">' +
+        days
+          .map(function (o) {
+            const count = Query.drivesOfDay(s.drives, Data.dayKey(o)).length;
+            return (
+              '<button type="button" data-day="' + o + '" class="shrink-0 rounded-xl border px-3.5 py-2.5 text-center transition ' +
+              (offset === o ? 'border-brand-500 bg-brand-500 text-white' : 'border-themed text-body hover:border-brand-300') + '">' +
+              '<span class="block text-[11px] opacity-80">' + esc(o === 0 ? t('common.today') : o === 1 ? t('common.tomorrow') : '') + '</span>' +
+              '<span class="block text-sm font-semibold">' + esc(UI.fmtDate(Data.dayKey(o) + 'T12:00:00')) + '</span>' +
+              '<span class="block text-[11px] opacity-80">' + count + '</span></button>'
+            );
+          })
+          .join('') +
+        '</div>';
+
+      const list = rows.length
+        ? '<div class="surface-card overflow-hidden rounded-2xl border"><ul class="divide-y divide-themed">' +
+          rows
+            .map(function (d) {
+              const vehicle = Query.vehicleById(s.vehicles, d.vehicleId);
+              const seller = Query.sellerById(s.sellers, d.sellerId);
+              const customer = Query.customerById(s.customers, d.customerId);
+              const clash = conflicts[d.id];
+
+              const action = (attr, title, iconName, hover) =>
+                '<button type="button" ' + attr + '="' + d.id + '" title="' + esc(title) + '" aria-label="' + esc(title) +
+                '" class="flex h-8 w-8 items-center justify-center rounded-lg border border-themed text-muted ' + hover + '">' +
+                icon(iconName, { size: 15 }) + '</button>';
+
+              return (
+                '<li class="p-4' + (clash ? ' bg-error-50/60 dark:bg-error-500/5' : '') + '">' +
+                '<div class="flex flex-wrap items-center gap-3">' +
+                '<span class="w-24 shrink-0 text-sm font-semibold text-heading">' + esc(d.from + '–' + d.to) + '</span>' +
+                '<div class="min-w-0 flex-1">' +
+                '<p class="truncate text-sm font-medium text-heading">' +
+                (vehicle
+                  ? '<a href="app-veiculo.html?id=' + vehicle.id + '" class="hover:text-brand-600">' +
+                    esc(Query.vehicleLabel(s.models, s.brands, vehicle)) + '</a>'
+                  : '—') +
+                '</p>' +
+                '<p class="truncate text-xs text-muted">' + esc(customer ? customer.name : '—') + '</p></div>' +
+                '<div class="flex shrink-0 items-center gap-2">' + UI.avatar(seller && seller.avatar, seller && seller.name, 'xs') +
+                '<span class="hidden text-xs text-muted sm:block">' + esc(seller ? seller.name : '—') + '</span></div>' +
+                (!d.cnhOk
+                  ? '<span class="inline-flex items-center gap-1 rounded-full bg-error-50 px-2 py-0.5 text-[11px] font-medium text-error-600 dark:bg-error-500/15 dark:text-error-500">' +
+                    icon('ban', { size: 11 }) + esc(t('drives.cnhMissing')) + '</span>'
+                  : '') +
+                UI.driveStatusPill(d.status) +
+                '<div class="flex shrink-0 items-center gap-1">' +
+                action('data-done', t('drives.markDone'), 'check', 'hover:text-success-600') +
+                action('data-noshow', t('drives.markNoShow'), 'user', 'hover:text-warning-600') +
+                action('data-cancel', t('drives.cancelDrive'), 'x', 'hover:text-error-600') +
+                '</div></div>' +
+                (clash
+                  ? '<div class="mt-3 flex flex-wrap gap-2 pl-0 sm:pl-24">' +
+                    (clash.vehicle
+                      ? '<span class="inline-flex items-center gap-1.5 rounded-lg bg-error-50 px-2.5 py-1 text-xs font-medium text-error-600 dark:bg-error-500/15 dark:text-error-500">' +
+                        icon('car', { size: 12 }) + esc(t('drives.conflictVehicle') + ' · ' + clash.vehicle.from + '–' + clash.vehicle.to) + '</span>'
+                      : '') +
+                    (clash.seller
+                      ? '<span class="inline-flex items-center gap-1.5 rounded-lg bg-warning-50 px-2.5 py-1 text-xs font-medium text-warning-700 dark:bg-warning-500/15 dark:text-warning-500">' +
+                        icon('user', { size: 12 }) +
+                        esc(t('drives.conflictSeller') + ' · ' + ((Query.sellerById(s.sellers, clash.seller.sellerId) || {}).name || '—')) + '</span>'
+                      : '') +
+                    '</div>'
+                  : '') +
+                '</li>'
+              );
+            })
+            .join('') +
+          '</ul></div>'
+        : '<div class="surface-card rounded-2xl border">' +
+          UI.emptyState({ icon: 'calendar', title: t('drives.empty'), description: t('drives.emptyDesc') }) + '</div>';
+
+      document.getElementById('page').innerHTML =
+        '<div>' +
+        UI.pageHeader({
+          title: t('drives.title'),
+          subtitle: t('drives.subtitle'),
+          crumbs: [{ label: t('appNav.dashboard'), href: 'app.html', icon: 'dashboard' }, { label: t('drives.title') }],
+          action: conflictCount
+            ? '<span class="inline-flex items-center gap-2 rounded-lg bg-error-50 px-4 py-2.5 text-sm font-medium text-error-600 dark:bg-error-500/15 dark:text-error-500">' +
+              icon('alert-triangle', { size: 16 }) + esc(t('drives.conflictsCount', { count: conflictCount })) + '</span>'
+            : undefined,
+        }) +
+        ruler + list +
+        '</div>';
+    };
+
+    // Handlers ligados uma vez só, no carregamento.
+    document.addEventListener('click', function (e) {
+      const day = e.target.closest('[data-day]');
+      if (day) {
+        offset = Number(day.getAttribute('data-day'));
+        UI.rerender();
+        return;
+      }
+      const done = e.target.closest('[data-done]');
+      if (done) {
+        DL.setDriveStatus(Number(done.getAttribute('data-done')), 'realizado');
+        UI.notifySuccess(UI.t('drives.updated'));
+        return;
+      }
+      const noshow = e.target.closest('[data-noshow]');
+      if (noshow) {
+        DL.setDriveStatus(Number(noshow.getAttribute('data-noshow')), 'faltou');
+        UI.notifySuccess(UI.t('drives.updated'));
+        return;
+      }
+      const cancel = e.target.closest('[data-cancel]');
+      if (cancel) {
+        DL.setDriveStatus(Number(cancel.getAttribute('data-cancel')), 'cancelado');
+        UI.notifySuccess(UI.t('drives.updated'));
+      }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

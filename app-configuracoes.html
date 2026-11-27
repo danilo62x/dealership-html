@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Garagem — Concessionária</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/dl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+  <script src="assets/js/pwa.js"></script>
+</head>
+<body data-shell="app">
+  <div id="page"></div>
+
+  <script>
+    // Configurações: perfil, loja, regras do negócio e preferências.
+    let tab = 0;
+    const store = {
+      legalName: Data.STORE.legalName,
+      address: Data.STORE.address,
+      phone: Data.STORE.phone,
+      whatsapp: Data.STORE.whatsapp,
+      email: Data.STORE.email,
+      hours: Data.STORE.hours,
+    };
+
+    const STORE_FIELDS = [
+      ['legalName', 'settings.store.legalName'],
+      ['address', 'settings.store.address'],
+      ['phone', 'settings.store.phone'],
+      ['whatsapp', 'settings.store.whatsapp'],
+      ['email', 'settings.store.email'],
+      ['hours', 'settings.store.hours'],
+    ];
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const s = DL.get();
+      const user = Auth.getUser() || {};
+      UI.setTitle(t('settings.title'));
+
+      const control = 'focus-ring w-full rounded-lg border border-themed bg-transparent px-3 py-2.5 text-sm text-body';
+      const field = (id, label, value, type, step) =>
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading" for="' + id + '">' + esc(label) + '</label>' +
+        '<input id="' + id + '" type="' + (type || 'text') + '"' + (step ? ' step="' + step + '"' : '') +
+        ' value="' + esc(value) + '" class="' + control + '"/></div>';
+
+      // ---- Perfil ----
+      const profileTab =
+        '<div class="grid gap-4 sm:grid-cols-2">' +
+        field('p-name', t('settings.profile.name'), user.name || '') +
+        field('p-email', t('settings.profile.email'), user.email || '', 'email') +
+        field('p-role', t('settings.profile.role'), user.role || '') +
+        field('p-store', t('settings.profile.store'), user.store || '') +
+        '</div>';
+
+      // ---- Loja ----
+      const storeTab =
+        '<div class="grid gap-4 sm:grid-cols-2">' +
+        STORE_FIELDS.map(
+          (row) =>
+            '<div class="' + (row[0] === 'address' ? 'sm:col-span-2' : '') + '">' +
+            field('s-' + row[0], t(row[1]), store[row[0]]) + '</div>'
+        ).join('') +
+        '</div>';
+
+      // ---- Regras ----
+      const rulesTab =
+        '<div class="space-y-5"><div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">' +
+        field('r-rate', t('settings.rules.defaultMonthlyRate'), (s.rules.defaultMonthlyRate * 100).toFixed(2), 'number', '0.01') +
+        field('r-down', t('settings.rules.minDownPct'), Math.round(s.rules.minDownPct * 100), 'number', '1') +
+        field('r-fee', t('settings.rules.registrationFee'), s.rules.registrationFee, 'number') +
+        field('r-iof', t('settings.rules.iocPct'), (s.rules.iocPct * 100).toFixed(2), 'number', '0.01') +
+        field('r-slow', t('settings.rules.slowStockDays'), s.rules.slowStockDays, 'number') +
+        field('r-dep', t('settings.rules.depreciationPerYear'), (s.rules.depreciationPerYear * 100).toFixed(1), 'number', '0.5') +
+        field('r-km', t('settings.rules.kmPerYearRef'), s.rules.kmPerYearRef, 'number', '500') +
+        field('r-kmadj', t('settings.rules.kmAdjustPer1000'), s.rules.kmAdjustPer1000, 'number', '10') +
+        '</div>' +
+        '<div class="rounded-xl border border-themed p-4 text-sm text-muted">' +
+        esc(
+          t('finance.minDown', { value: UI.fmtCurrency(100000 * s.rules.minDownPct) }) + ' · ' +
+          t('finance.rate') + ' ' + UI.fmtPercent(s.rules.defaultMonthlyRate) + ' · ' +
+          t('settings.rules.slowStockDays') + ' ' + s.rules.slowStockDays
+        ) +
+        '</div>' +
+        UI.commissionTable() +
+        '</div>';
+
+      // ---- Preferências ----
+      const ui = State.get();
+      const prefsTab =
+        '<div class="space-y-5">' +
+        '<div class="flex items-center justify-between gap-4 rounded-xl border border-themed p-4">' +
+        '<div><p class="text-sm font-medium text-heading">' + esc(t('settings.preferences.darkMode')) + '</p></div>' +
+        UI.switchToggle(ui.darkMode, 'data-toggle-dark') + '</div>' +
+
+        '<div class="rounded-xl border border-themed p-4">' +
+        '<p class="mb-2 text-sm font-medium text-heading">' + esc(t('settings.preferences.language')) + '</p>' +
+        '<div class="flex flex-wrap gap-2">' +
+        I18n.LANGUAGES.map(
+          (l) =>
+            '<button type="button" data-lang="' + l.code + '" class="focus-ring inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition ' +
+            (UI.lang() === l.code
+              ? 'border-brand-500 bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400'
+              : 'border-themed text-body') + '">' +
+            '<span aria-hidden="true">' + l.flag + '</span>' + esc(l.label) + '</button>'
+        ).join('') +
+        '</div></div>' +
+
+        '<div class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-themed p-4">' +
+        '<p class="text-sm font-medium text-heading">' + esc(t('settings.preferences.cookies')) + '</p>' +
+        '<button type="button" data-open-cookies class="focus-ring rounded-lg border border-themed px-4 py-2 text-sm font-medium text-body">' +
+        esc(t('common.open')) + '</button></div>' +
+
+        '<div class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-error-200 p-4 dark:border-error-500/30">' +
+        '<div class="min-w-0"><p class="text-sm font-medium text-heading">' + esc(t('settings.preferences.reset')) + '</p>' +
+        '<p class="mt-0.5 text-xs text-muted">' + esc(t('settings.preferences.resetHint')) + '</p></div>' +
+        '<button type="button" data-reset class="focus-ring inline-flex items-center gap-2 rounded-lg border border-error-200 px-4 py-2 text-sm font-medium text-error-600 transition hover:bg-error-50 dark:border-error-500/30 dark:hover:bg-error-500/10">' +
+        icon('refresh-cw', { size: 16 }) + esc(t('settings.preferences.reset')) + '</button></div>' +
+        '</div>';
+
+      const panels = [profileTab, storeTab, rulesTab, prefsTab];
+
+      document.getElementById('page').innerHTML =
+        '<div>' +
+        UI.pageHeader({
+          title: t('settings.title'),
+          subtitle: t('settings.subtitle'),
+          crumbs: [{ label: t('appNav.dashboard'), href: 'app.html', icon: 'dashboard' }, { label: t('settings.title') }],
+          action:
+            '<button type="button" data-save class="focus-ring flex h-11 items-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white transition hover:bg-brand-600">' +
+            icon('check', { size: 16 }) + esc(t('common.save')) + '</button>',
+        }) +
+        '<div class="surface-card rounded-2xl border p-5 md:p-6">' +
+        UI.tabs(
+          [
+            { label: t('settings.tabs.profile'), icon: 'user' },
+            { label: t('settings.tabs.store'), icon: 'store' },
+            { label: t('settings.tabs.rules'), icon: 'calculator' },
+            { label: t('settings.tabs.preferences'), icon: 'settings' },
+          ],
+          tab
+        ) +
+        '<div class="pt-5 text-sm text-body" role="tabpanel">' + panels[tab] + '</div>' +
+        '</div></div>';
+    };
+
+    // ---- Handlers: ligados UMA vez, no carregamento -------------------------
+
+    const PROFILE_FIELDS = { 'p-name': 'name', 'p-email': 'email', 'p-role': 'role', 'p-store': 'store' };
+    const RULE_FIELDS = {
+      'r-rate': (v) => ({ defaultMonthlyRate: v / 100 }),
+      'r-down': (v) => ({ minDownPct: v / 100 }),
+      'r-fee': (v) => ({ registrationFee: v }),
+      'r-iof': (v) => ({ iocPct: v / 100 }),
+      'r-slow': (v) => ({ slowStockDays: v }),
+      'r-dep': (v) => ({ depreciationPerYear: v / 100 }),
+      'r-km': (v) => ({ kmPerYearRef: v }),
+      'r-kmadj': (v) => ({ kmAdjustPer1000: v }),
+    };
+
+    document.addEventListener('change', function (e) {
+      const id = e.target.id;
+      if (PROFILE_FIELDS[id]) {
+        const patch = {};
+        patch[PROFILE_FIELDS[id]] = e.target.value;
+        Auth.updateProfile(patch);
+        UI.updateShell();
+        return;
+      }
+      if (id.indexOf('s-') === 0) {
+        const key = id.slice(2);
+        if (Object.prototype.hasOwnProperty.call(store, key)) store[key] = e.target.value;
+        return;
+      }
+      if (!RULE_FIELDS[id]) return;
+      /* Gravar de novo com o mesmo número redesenharia a página com o ponteiro
+         em cima de um botão — e o clique seguinte seria engolido. */
+      const patch = RULE_FIELDS[id](Number(e.target.value));
+      const key = Object.keys(patch)[0];
+      if (DL.get().rules[key] === patch[key]) return;
+      DL.saveRules(patch);
+    });
+
+    document.addEventListener('click', function (e) {
+      const tabBtn = e.target.closest('[data-tab]');
+      if (tabBtn) {
+        tab = Number(tabBtn.getAttribute('data-tab'));
+        UI.rerender();
+        return;
+      }
+      if (e.target.closest('[data-open-cookies]')) {
+        State.openCookieBanner();
+        return;
+      }
+      if (e.target.closest('[data-reset]')) {
+        DL.reset();
+        UI.notifySuccess(UI.t('settings.preferences.resetDone'));
+        return;
+      }
+      if (e.target.closest('[data-save]')) {
+        UI.notifySuccess(UI.t('settings.saved'));
+      }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

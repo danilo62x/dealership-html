@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Garagem — Concessionária</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/dl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+  <script src="assets/js/pwa.js"></script>
+</head>
+<body data-shell="public">
+  <div id="page"></div>
+
+  <script>
+    // Estoque público: filtros de marca, segmento, ano, preço, km, câmbio,
+    // combustível e cor; ordenação, grade/lista e paginação.
+    const PAGE_SIZE = 12;
+    const CATEGORIES = ['hatch', 'sedan', 'suv', 'picape', 'utilitario'];
+    const TRANSMISSIONS = ['manual', 'automatico', 'cvt', 'automatizado'];
+    const FUELS = ['flex', 'gasolina', 'diesel', 'hibrido', 'eletrico'];
+    const PRICE_STEPS = [50000, 80000, 110000, 150000, 220000];
+    const KM_STEPS = [20000, 50000, 80000, 120000];
+    const SORTS = [
+      { value: 'recent', key: 'stock.sort.recent' },
+      { value: 'price-asc', key: 'stock.sort.priceAsc' },
+      { value: 'price-desc', key: 'stock.sort.priceDesc' },
+      { value: 'km-asc', key: 'stock.sort.kmAsc' },
+      { value: 'year-desc', key: 'stock.sort.yearDesc' },
+    ];
+
+    // A querystring é lida antes do layout subir, então o helper vem aqui.
+    const initialParam = (name) => new URLSearchParams(location.search).get(name) || '';
+
+    const filters = {
+      term: '',
+      brandId: initialParam('marca'),
+      category: initialParam('segmento'),
+      transmission: '',
+      fuel: '',
+      color: '',
+      yearMin: '',
+      priceMax: initialParam('preco'),
+      kmMax: '',
+      sort: 'recent',
+      page: 1,
+    };
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const s = DL.get();
+      UI.setTitle(t('stock.title'));
+
+      const showcase = Query.availableStock(s.vehicles);
+      const colors = Array.from(new Set(showcase.map((v) => v.color))).sort();
+      const years = Array.from(new Set(showcase.map((v) => v.modelYear))).sort((a, b) => b - a);
+      const brandModels = filters.brandId ? s.models.filter((m) => m.brandId === Number(filters.brandId)) : s.models;
+
+      const filtered = Query.sortStock(
+        Query.filterStock(showcase, s.models, s.brands, {
+          term: filters.term,
+          brandId: filters.brandId ? Number(filters.brandId) : null,
+          category: filters.category,
+          transmission: filters.transmission,
+          fuel: filters.fuel,
+          color: filters.color,
+          yearMin: filters.yearMin ? Number(filters.yearMin) : null,
+          priceMax: filters.priceMax ? Number(filters.priceMax) : null,
+          kmMax: filters.kmMax ? Number(filters.kmMax) : null,
+        }),
+        filters.sort
+      );
+
+      const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+      const page = Math.min(filters.page, totalPages);
+      const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+      const stockView = State.get().stockView;
+
+      const control = 'focus-ring w-full rounded-lg border border-themed bg-transparent px-3 py-2 text-sm text-body';
+
+      const select = (id, label, value, options, hint) =>
+        '<div><label class="mb-1 block text-xs font-medium text-muted" for="' + id + '">' + esc(label) + '</label>' +
+        '<select id="' + id + '" class="' + control + '">' +
+        '<option value="">' + esc(t('common.all')) + '</option>' +
+        options.map((o) => '<option value="' + esc(o.value) + '"' + (String(value) === String(o.value) ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('') +
+        '</select>' + (hint ? '<p class="mt-1 text-[11px] text-muted">' + esc(hint) + '</p>' : '') + '</div>';
+
+      const aside =
+        '<aside class="surface-card h-fit rounded-2xl border p-5">' +
+        '<div class="flex items-center justify-between">' +
+        '<h2 class="flex items-center gap-2 text-sm font-semibold text-heading">' + icon('filter', { size: 16 }) + esc(t('common.filters')) + '</h2>' +
+        '<button type="button" data-clear class="text-xs font-medium text-brand-500 hover:text-brand-600">' + esc(t('common.clearFilters')) + '</button>' +
+        '</div>' +
+        '<div class="mt-4 space-y-3.5">' +
+        '<div><label class="mb-1 block text-xs font-medium text-muted" for="f-term">' + esc(t('common.search')) + '</label>' +
+        '<input id="f-term" value="' + esc(filters.term) + '" placeholder="' + esc(t('stock.searchPlaceholder')) + '" class="' + control + '"/></div>' +
+        select('f-brand', t('stock.brand'), filters.brandId, s.brands.map((b) => ({ value: b.id, label: b.name }))) +
+        select('f-model', t('stock.model'), filters.category, CATEGORIES.map((c) => ({ value: c, label: t('spec.category.' + c) })),
+          t('common.vehiclesCount', { count: brandModels.length })) +
+        '<div class="grid grid-cols-2 gap-3">' +
+        select('f-year', t('stock.yearMin'), filters.yearMin, years.map((y) => ({ value: y, label: y }))) +
+        select('f-km', t('stock.kmMax'), filters.kmMax, KM_STEPS.map((k) => ({ value: k, label: UI.fmtNumber(k) }))) +
+        '</div>' +
+        select('f-price', t('stock.priceMax'), filters.priceMax, PRICE_STEPS.map((p) => ({ value: p, label: UI.fmtCurrency(p) }))) +
+        select('f-tr', t('stock.transmission'), filters.transmission, TRANSMISSIONS.map((tr) => ({ value: tr, label: t('spec.transmission.' + tr) }))) +
+        '<div><span class="mb-1 block text-xs font-medium text-muted">' + esc(t('stock.fuel')) + '</span>' +
+        '<div class="flex flex-wrap gap-1.5">' +
+        FUELS.map(
+          (f) =>
+            '<button type="button" data-fuel="' + f + '" class="rounded-full transition ' +
+            (filters.fuel === f ? 'ring-2 ring-brand-500' : 'opacity-70 hover:opacity-100') + '">' + UI.fuelBadge(f) + '</button>'
+        ).join('') +
+        '</div></div>' +
+        select('f-color', t('stock.color'), filters.color, colors.map((c) => ({ value: c, label: c }))) +
+        '</div></aside>';
+
+      const toolbar =
+        '<div class="surface-card mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5">' +
+        '<p class="text-sm text-muted">' + esc(t('common.resultsCount', { count: filtered.length })) + '</p>' +
+        '<div class="flex items-center gap-2">' +
+        '<select id="f-sort" aria-label="' + esc(t('common.sortBy')) + '" class="focus-ring rounded-lg border border-themed bg-transparent px-3 py-2 text-sm text-body">' +
+        SORTS.map((o) => '<option value="' + o.value + '"' + (filters.sort === o.value ? ' selected' : '') + '>' + esc(t(o.key)) + '</option>').join('') +
+        '</select>' +
+        '<div class="flex overflow-hidden rounded-lg border border-themed">' +
+        '<button type="button" data-view="grid" aria-label="' + esc(t('common.grid')) + '" class="flex h-9 w-9 items-center justify-center ' +
+        (stockView === 'grid' ? 'bg-brand-500 text-white' : 'text-muted') + '">' + icon('grid', { size: 16 }) + '</button>' +
+        '<button type="button" data-view="list" aria-label="' + esc(t('common.list')) + '" class="flex h-9 w-9 items-center justify-center ' +
+        (stockView === 'list' ? 'bg-brand-500 text-white' : 'text-muted') + '">' + icon('list', { size: 16 }) + '</button>' +
+        '</div></div></div>';
+
+      const results = pageItems.length
+        ? '<div class="' + (stockView === 'grid' ? 'grid gap-5 sm:grid-cols-2 xl:grid-cols-3' : 'grid gap-4 sm:grid-cols-2') + '">' +
+          pageItems.map((v) => UI.vehicleCard(v, { compact: stockView === 'list' })).join('') +
+          '</div><div class="mt-8">' + UI.pagination(page, totalPages) + '</div>'
+        : '<div class="surface-card rounded-2xl border">' +
+          UI.emptyState({
+            icon: 'car',
+            title: t('stock.empty'),
+            description: t('stock.emptyDesc'),
+            action:
+              '<button type="button" data-clear class="focus-ring rounded-lg bg-brand-500 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-brand-600">' +
+              esc(t('common.clearFilters')) + '</button>',
+          }) + '</div>';
+
+      document.getElementById('page').innerHTML =
+        '<div class="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">' +
+        '<header class="mb-6"><h1 class="text-title-sm font-bold text-heading">' + esc(t('stock.title')) + '</h1>' +
+        '<p class="mt-1 text-sm text-muted">' + esc(t('stock.subtitle')) + '</p></header>' +
+        '<div class="grid gap-6 lg:grid-cols-[280px_1fr]">' + aside +
+        '<div class="min-w-0">' + toolbar + results + '</div>' +
+        '</div></div>';
+    };
+
+    // Um único par de listeners para a página inteira, ligado no carregamento.
+    const FIELD_BY_ID = {
+      'f-brand': 'brandId',
+      'f-model': 'category',
+      'f-year': 'yearMin',
+      'f-km': 'kmMax',
+      'f-price': 'priceMax',
+      'f-tr': 'transmission',
+      'f-color': 'color',
+      'f-sort': 'sort',
+    };
+
+    document.addEventListener('input', function (e) {
+      if (e.target.id !== 'f-term') return;
+      filters.term = e.target.value;
+      filters.page = 1;
+      UI.rerender();
+    });
+
+    document.addEventListener('change', function (e) {
+      const field = FIELD_BY_ID[e.target.id];
+      if (!field) return;
+      filters[field] = e.target.value;
+      if (field !== 'sort') filters.page = 1;
+      if (field === 'brandId') UI.setParam('marca', e.target.value);
+      if (field === 'category') UI.setParam('segmento', e.target.value);
+      if (field === 'priceMax') UI.setParam('preco', e.target.value);
+      UI.rerender();
+    });
+
+    document.addEventListener('click', function (e) {
+      const fuel = e.target.closest('[data-fuel]');
+      if (fuel) {
+        const value = fuel.getAttribute('data-fuel');
+        filters.fuel = filters.fuel === value ? '' : value;
+        filters.page = 1;
+        UI.rerender();
+        return;
+      }
+      const view = e.target.closest('[data-view]');
+      if (view) {
+        State.setStockView(view.getAttribute('data-view'));
+        return;
+      }
+      const page = e.target.closest('[data-page]');
+      if (page) {
+        filters.page = Number(page.getAttribute('data-page'));
+        UI.rerender();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      if (e.target.closest('[data-clear]')) {
+        filters.term = '';
+        filters.brandId = '';
+        filters.category = '';
+        filters.transmission = '';
+        filters.fuel = '';
+        filters.color = '';
+        filters.yearMin = '';
+        filters.priceMax = '';
+        filters.kmMax = '';
+        filters.page = 1;
+        UI.setParam('marca', '');
+        UI.setParam('segmento', '');
+        UI.setParam('preco', '');
+        UI.rerender();
+      }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

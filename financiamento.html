@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Garagem — Concessionária</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/dl.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+  <script src="assets/js/pwa.js"></script>
+</head>
+<body data-shell="public">
+  <div id="page"></div>
+
+  <script>
+    // Financiamento: simulador cheio, comparação de prazos lado a lado e a
+    // explicação do CET com tarifa, IOF e entrada mínima.
+    const FREE_VALUE = -1;
+    const page = { vehicleId: null, freePrice: 90000 };
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, esc = UI.esc;
+      const s = DL.get();
+      UI.setTitle(t('finance.title'));
+
+      const showcase = Query.availableStock(s.vehicles).slice(0, 40);
+      if (page.vehicleId === null) page.vehicleId = showcase.length ? showcase[0].id : FREE_VALUE;
+
+      const selected = showcase.find((v) => v.id === page.vehicleId);
+      const price = selected ? selected.price : page.freePrice;
+
+      const control = 'focus-ring w-full rounded-lg border border-themed bg-transparent px-3 py-2.5 text-sm text-body';
+
+      const picker =
+        '<div class="surface-card mb-5 rounded-2xl border p-5 md:p-6"><div class="grid gap-4 sm:grid-cols-2">' +
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading" for="fin-vehicle">' + esc(t('finance.pickVehicle')) + '</label>' +
+        '<select id="fin-vehicle" class="' + control + '">' +
+        '<option value="' + FREE_VALUE + '"' + (selected ? '' : ' selected') + '>' + esc(t('finance.freeValue')) + '</option>' +
+        showcase
+          .map(
+            (v) =>
+              '<option value="' + v.id + '"' + (selected && selected.id === v.id ? ' selected' : '') + '>' +
+              esc(Query.vehicleLabel(s.models, s.brands, v) + ' · ' + v.modelYear + ' · ' + UI.fmtCurrency(v.price)) + '</option>'
+          )
+          .join('') +
+        '</select>' +
+        (selected
+          ? '<p class="mt-1.5 text-xs text-muted">' + esc(t('finance.ofVehicle', { name: Query.vehicleLabel(s.models, s.brands, selected) })) + '</p>'
+          : '') +
+        '</div>' +
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading" for="fin-price">' + esc(t('finance.price')) + '</label>' +
+        '<input id="fin-price" type="number" min="10000" step="1000" value="' + price + '"' + (selected ? ' disabled' : '') +
+        ' class="' + control + ' disabled:opacity-60"/>' +
+        '<p class="mt-1.5 text-xs text-muted">' +
+        esc(t('finance.minDown', { value: UI.fmtCurrency(Query.minDown(price, s.rules)) }) + ' · ' + t('finance.rate') + ' ' + UI.fmtPercent(s.rules.defaultMonthlyRate)) +
+        '</p></div>' +
+        '</div></div>';
+
+      const cetBox =
+        '<section class="surface-card mt-5 rounded-2xl border p-5 md:p-6">' +
+        '<h2 class="flex items-center gap-2 font-semibold text-heading">' + icon('info', { size: 18, className: 'text-brand-500' }) + esc(t('finance.cet')) + '</h2>' +
+        '<p class="mt-2 max-w-3xl text-sm text-muted">' + esc(t('finance.cetHint')) + '</p>' +
+        '<dl class="mt-4 grid gap-3 sm:grid-cols-3">' +
+        [
+          [t('finance.fee'), UI.fmtCurrency(s.rules.registrationFee)],
+          [t('finance.iof'), UI.fmtPercent(s.rules.iocPct)],
+          [t('settings.rules.minDownPct'), UI.fmtPercent(s.rules.minDownPct)],
+        ]
+          .map(
+            (row) =>
+              '<div class="rounded-xl border border-themed p-3.5"><dt class="text-xs text-muted">' + esc(row[0]) + '</dt>' +
+              '<dd class="mt-1 text-sm font-semibold text-heading">' + esc(row[1]) + '</dd></div>'
+          )
+          .join('') +
+        '</dl></section>';
+
+      document.getElementById('page').innerHTML =
+        '<div class="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">' +
+        '<header class="mb-6"><h1 class="text-title-sm font-bold text-heading">' + esc(t('finance.title')) + '</h1>' +
+        '<p class="mt-1 max-w-2xl text-sm text-muted">' + esc(t('finance.subtitle')) + '</p></header>' +
+        picker +
+        UI.financeSimulator(price, { showMemo: true, showCompare: true }) +
+        cetBox +
+        '</div>';
+    };
+
+    // Ligado uma vez: trocar o veículo devolve a entrada ao piso do novo preço.
+    document.addEventListener('change', function (e) {
+      if (e.target.id !== 'fin-vehicle') return;
+      page.vehicleId = Number(e.target.value);
+      UI.rerender();
+    });
+
+    document.addEventListener('input', function (e) {
+      if (e.target.id !== 'fin-price') return;
+      page.freePrice = Math.max(10000, Number(e.target.value));
+      UI.rerender();
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>
